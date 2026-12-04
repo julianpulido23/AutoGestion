@@ -4,7 +4,10 @@ const Api = (() => {
   const BASE = 'api/v1';
   const TOKEN_KEY = 'autogestion-token';
   let modo = null; // 'servidor' | 'demo'
-  let token = sessionStorage.getItem(TOKEN_KEY);
+  const store = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* almacenamiento no disponible */ } },
+    del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* almacenamiento no disponible */ } } };
+  let token = store.get(TOKEN_KEY);
 
   class ApiError extends Error { constructor(status, codigo, mensaje) { super(mensaje); this.status = status; this.codigo = codigo; } }
 
@@ -43,7 +46,7 @@ const Api = (() => {
 
   async function login(correo, clave) {
     const d = await request('POST', '/auth/login', { correo, clave });
-    token = d.token; sessionStorage.setItem(TOKEN_KEY, token);
+    token = d.token; store.set(TOKEN_KEY, token);
     return d.usuario;
   }
   async function usuarioActual() {
@@ -51,7 +54,7 @@ const Api = (() => {
     if (!token) return null;
     try { return await request('GET', '/auth/me'); } catch (e) { return null; }
   }
-  function cerrarSesion() { token = null; sessionStorage.removeItem(TOKEN_KEY); }
+  function cerrarSesion() { token = null; store.del(TOKEN_KEY); }
 
   async function descargarCsv() {
     let texto;
