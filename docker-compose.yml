@@ -1,19 +1,36 @@
 services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: autogestion
+      POSTGRES_USER: autogestion
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-autogestion}
+    volumes:
+      - autogestion-pg:/var/lib/postgresql/data
+    networks:
+      - autogestion-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autogestion"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
   backend:
     build: .
     ports:
       - "8000:8000"
     environment:
       SECRET_KEY: ${SECRET_KEY:-cambia-esta-clave-local-de-32-caracteres-min}
-      DATABASE_PATH: /data/autogestion.db
-    volumes:
-      - autogestion-data:/data
+      DATABASE_URL: postgresql://autogestion:${DB_PASSWORD:-autogestion}@db:5432/autogestion
+    depends_on:
+      db:
+        condition: service_healthy
     networks:
       - autogestion-net
     restart: unless-stopped
 
 volumes:
-  autogestion-data:
+  autogestion-pg:
 
 networks:
   autogestion-net:

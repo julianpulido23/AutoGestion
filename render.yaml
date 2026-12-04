@@ -1,4 +1,11 @@
 # Despliegue en Render (Blueprint). En Render: New → Blueprint → elegir este repositorio.
+# Crea el servicio web y una base de datos PostgreSQL permanente, y los conecta con DATABASE_URL.
+databases:
+  - name: autogestion-db
+    plan: free
+    databaseName: autogestion
+    user: autogestion
+
 services:
   - type: web
     name: autogestion
@@ -14,5 +21,7 @@ services:
         generateValue: true
       - key: FORCE_HTTPS
         value: "1"
-      - key: DATABASE_PATH
-        value: /tmp/autogestion.db
+      - key: DATABASE_URL
+        fromDatabase:
+          name: autogestion-db
+          property: connectionString

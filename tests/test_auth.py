@@ -29,7 +29,7 @@ def test_endpointProtegido_conToken_devuelve200(client, auth):
     assert client.get("/api/v1/inventario", headers=auth).status_code == 200
 
 
-def test_https_forzado_redirigeYAgregaHSTS():
+def test_https_forzado_redirigeYAgregaHSTS(app):
     class Prod(TestConfig):
         FORCE_HTTPS = True
     c = create_app(Prod).test_client()

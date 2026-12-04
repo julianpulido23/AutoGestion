@@ -81,7 +81,7 @@
     return `
       <aside class="sidebar" id="sidebar">
         <div class="brand">
-          <div class="brand-tile">A</div>
+          <div class="brand-tile"><img src="img/logo-icono.png" alt="AutoGestión"></div>
           <div><div class="brand-name">AutoGestión</div><div class="brand-sub">CONTROL DE TALLER</div></div>
         </div>
         <div class="menu-label">MENÚ PRINCIPAL</div>
@@ -853,10 +853,9 @@
     $('#app').innerHTML = `
       <div class="login">
         <div class="login-side">
-          <div class="brand" style="padding:0"><div class="brand-tile">A</div><div><div class="brand-name">AutoGestión</div><div class="brand-sub">CONTROL DE TALLER</div></div></div>
+          <div class="brand" style="padding:0"><div class="brand-tile"><img src="img/logo-icono.png" alt="AutoGestión"></div><div><div class="brand-name">AutoGestión</div><div class="brand-sub">CONTROL DE TALLER</div></div></div>
           <h1>Gestión integral del taller automotriz</h1>
           <p>Clientes, órdenes de servicio, inventario con descuento automático y avisos al cliente en una sola fuente de información.</p>
-          <div class="brand-sub" style="letter-spacing:1px">UNIVERSIDAD DE PAMPLONA · INGENIERÍA DE SOFTWARE II</div>
         </div>
         <div class="login-form-wrap">
           <form class="login-form" id="f-login">

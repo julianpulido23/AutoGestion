@@ -1,4 +1,5 @@
 """Repositorios: única capa que conoce SQL. Los servicios dependen de ellos, no de sqlite (DIP)."""
+from ..services.reloj import ahora
 from ..domain.modelos import Cliente, Vehiculo, Repuesto, OrdenDeServicio, DetalleConsumo
 
 
@@ -19,8 +20,8 @@ class ClienteRepositorio:
 
     def crear(self, c: Cliente) -> int:
         return self.db.execute(
-            "INSERT INTO clientes(documento, nombre, telefono, correo, firma, firma_fecha) VALUES (?,?,?,?,?,?)",
-            (c.documento, c.nombre, c.telefono, c.correo, c.firma, c.firma_fecha))
+            "INSERT INTO clientes(documento, nombre, telefono, correo, firma, firma_fecha, creado) VALUES (?,?,?,?,?,?,?)",
+            (c.documento, c.nombre, c.telefono, c.correo, c.firma, c.firma_fecha, c.creado or ahora()))
 
     def guardar_firma(self, cid, firma, fecha):
         self.db.execute("UPDATE clientes SET firma=?, firma_fecha=? WHERE id=?", (firma, fecha, cid))

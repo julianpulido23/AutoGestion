@@ -78,24 +78,52 @@ CREATE TABLE IF NOT EXISTS notificaciones (
 """
 
 
-class Database:
-    """Envoltorio fino sobre sqlite3. Una conexión por proceso, protegida con un lock."""
+ESQUEMA_PG = (ESQUEMA
+              .replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
+              .replace(" DEFAULT (datetime('now','localtime'))", ""))
 
-    def __init__(self, ruta: str):
-        if ruta != ":memory:":
-            Path(ruta).parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
-        self.conn.row_factory = sqlite3.Row
-        self.conn.execute("PRAGMA foreign_keys = ON")
+# Tablas cuya clave primaria no es "id" (no devuelven RETURNING id).
+SIN_ID = ("vehiculos",)
+
+
+class Database:
+    """Envoltorio fino sobre la base de datos.
+
+    - SQLite (por defecto, desarrollo y pruebas): DATABASE_PATH.
+    - PostgreSQL (producción, base permanente): DATABASE_URL=postgres://...
+    Los repositorios escriben SQL estándar con marcadores "?"; aquí se adapta al motor.
+    """
+
+    def __init__(self, ruta: str, url: str = None):
         self.lock = threading.RLock()
         self._en_tx = 0
+        self.postgres = bool(url)
+        if self.postgres:
+            import psycopg
+            from psycopg.rows import dict_row
+            self.conn = psycopg.connect(url, autocommit=True, row_factory=dict_row)
+        else:
+            if ruta != ":memory:":
+                Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+            self.conn = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
+            self.conn.row_factory = sqlite3.Row
+            self.conn.execute("PRAGMA foreign_keys = ON")
+
+    def _sql(self, sql):
+        return sql.replace("?", "%s") if self.postgres else sql
 
     def crear_esquema(self):
-        self.conn.executescript(ESQUEMA)
+        if self.postgres:
+            with self.lock:
+                for stmt in ESQUEMA_PG.split(";"):
+                    if stmt.strip():
+                        self.conn.execute(stmt)
+        else:
+            self.conn.executescript(ESQUEMA)
 
     def query(self, sql, params=()):
         with self.lock:
-            return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+            return [dict(r) for r in self.conn.execute(self._sql(sql), params).fetchall()]
 
     def one(self, sql, params=()):
         filas = self.query(sql, params)
@@ -103,6 +131,11 @@ class Database:
 
     def execute(self, sql, params=()):
         with self.lock:
+            if self.postgres:
+                es_insert = sql.lstrip().upper().startswith("INSERT")
+                con_id = es_insert and not any(f"INTO {t}" in sql for t in SIN_ID)
+                cur = self.conn.execute(self._sql(sql) + (" RETURNING id" if con_id else ""), params)
+                return cur.fetchone()["id"] if con_id else None
             cur = self.conn.execute(sql, params)
             return cur.lastrowid
 

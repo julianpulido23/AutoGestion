@@ -13,7 +13,7 @@ from .services.reporte_service import ReporteService
 
 class Contenedor:
     def __init__(self, config, notificador=None):
-        self.db = Database(config["DATABASE"])
+        self.db = Database(config["DATABASE"], config.get("DATABASE_URL"))
         self.db.crear_esquema()
         if config.get("SEED_DEMO", True) and self.db.vacia():
             sembrar(self.db)

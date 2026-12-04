@@ -3,8 +3,18 @@ from app import create_app
 from app.config import TestConfig
 
 
+def _limpiar_postgres():
+    """Con TEST_DATABASE_URL las pruebas corren sobre PostgreSQL: cada prueba parte de una base limpia."""
+    if TestConfig.DATABASE_URL:
+        import psycopg
+        with psycopg.connect(TestConfig.DATABASE_URL, autocommit=True) as c:
+            c.execute("DROP TABLE IF EXISTS notificaciones, movimientos, detalle_consumo, ordenes, "
+                      "repuestos, vehiculos, clientes, usuarios CASCADE")
+
+
 @pytest.fixture
 def app():
+    _limpiar_postgres()
     return create_app(TestConfig)
 
 

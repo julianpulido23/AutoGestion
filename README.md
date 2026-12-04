@@ -1,7 +1,7 @@
 # AutoGestión
 
-**Software para la gestión de talleres automotrices** · Proyecto académico · Ingeniería de Sistemas · Universidad de Pamplona
-Ingeniería de Software II · Héctor Julián Pulido Aldana · Profesor: Miguel Eduardo Posada Haddad
+**Software para la gestión de talleres automotrices** · Proyecto académico
+Héctor Julián Pulido Aldana · Profesor: Miguel Eduardo Posada Haddad
 
 AutoGestión centraliza la operación y el inventario del taller en un MVP. Reemplaza los cuadernos y los archivos dispersos por una sola fuente de información: cada vehículo, orden y repuesto queda trazable por placa, y el cliente recibe el estado de su vehículo sin tener que llamar.
 
@@ -35,7 +35,7 @@ La app usa un diseño por capas, aplica SOLID y mantiene bajo acoplamiento:
 Transversal:  Seguridad (bcrypt · HTTPS/TLS 1.2+)  ·  Mensajería asíncrona (INotificadorService · SMS / WhatsApp)
 ```
 
-- **Stack:** Python 3.11 + Flask (backend), SQLite (base de datos) y HTML5 + CSS + JavaScript (frontend web y móvil).
+- **Stack:** Python 3.11 + Flask (backend), PostgreSQL en producción y SQLite en desarrollo (base de datos), y HTML5 + CSS + JavaScript (frontend web y móvil).
 - **Inyección de dependencias:** `app/contenedor.py` arma los servicios. Los servicios dependen de repositorios, no de SQL (DIP).
 - **Puerto de notificación:** `INotificadorService` tiene dos adaptadores: `NotificadorPantalla` (el MVP) y `NotificadorSmsWhatsApp`, que es asíncrono y está listo para conectarse a un proveedor.
 - **Contrato de la API:** [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (OpenAPI 3.0, Nivel 2 de Richardson, JWT).
@@ -63,7 +63,16 @@ Cuentas de demostración:
 | Propietario del taller | admin@autogestion.com | Admin123* |
 | Mecánico de patio | mecanico@autogestion.com | Mecanico123* |
 
-La primera vez se crea la base `instance/autogestion.db` con los datos de demostración del póster: 7 repuestos, 51 unidades, 2 órdenes activas y 3 alertas. Para volver a empezar, borre ese archivo.
+La primera vez se crea la base `instance/autogestion.db` (SQLite) con los datos de demostración del póster: 7 repuestos, 51 unidades, 2 órdenes activas y 3 alertas. Para volver a empezar, borre ese archivo.
+
+### Base de datos
+
+| Entorno | Motor | Cómo se elige |
+|---|---|---|
+| Desarrollo y pruebas | SQLite | Por defecto (`DATABASE_PATH`) |
+| Producción (Render) y Docker | PostgreSQL 16, permanente | Variable `DATABASE_URL=postgresql://...` |
+
+Las tablas se crean solas al arrancar: `usuarios`, `clientes`, `vehiculos`, `repuestos`, `ordenes`, `detalle_consumo`, `movimientos` y `notificaciones`. El esquema está en `app/persistence/db.py`. Para correr las pruebas contra PostgreSQL use `TEST_DATABASE_URL=postgresql://... pytest`.
 
 **Modo demostración sin servidor:** si abre la app con `?demo=1` (o la publica como página estática), funciona solo en el navegador con las mismas reglas de negocio y guarda los datos en `localStorage`.
 
@@ -94,13 +103,13 @@ Además, el pipeline de GitHub Actions (`.github/workflows/ci.yml`) ejecuta **li
 
 1. Entre a [render.com](https://render.com) con su cuenta de GitHub.
 2. Haga clic en **New → Blueprint** y elija el repositorio `AutoGestion`.
-3. Render lee `render.yaml`, instala, arranca con gunicorn y genera la `SECRET_KEY` automáticamente. Después haga clic en **Apply**.
+3. Render lee `render.yaml`: crea la base **PostgreSQL** `autogestion-db`, instala, arranca con gunicorn, genera la `SECRET_KEY` y conecta la base mediante `DATABASE_URL`. Después haga clic en **Apply**.
 4. En 2 o 3 minutos queda publicado en `https://autogestion-XXXX.onrender.com`.
 
 Tenga en cuenta dos cosas del plan gratuito:
 
-- El servicio se “duerme” tras 15 minutos sin uso, y la primera visita después de eso tarda unos 30 a 50 segundos.
-- La base SQLite vive en `/tmp`, así que al reiniciarse el servicio vuelve a los datos de demostración. Para una feria esto viene bien. Para guardar datos de forma permanente, agregue un disco persistente o una base PostgreSQL de Render y cambie `DATABASE_PATH`.
+- El servicio web se “duerme” tras 15 minutos sin uso, y la primera visita después de eso tarda unos 30 a 50 segundos.
+- La base PostgreSQL gratuita de Render vence a los 30 días. Para conservarla después, cámbiela a un plan pago desde el panel de Render.
 
 ## Estructura del proyecto
 
