@@ -1,0 +1,20 @@
+services:
+  backend:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-cambia-esta-clave-local-de-32-caracteres-min}
+      DATABASE_PATH: /data/autogestion.db
+    volumes:
+      - autogestion-data:/data
+    networks:
+      - autogestion-net
+    restart: unless-stopped
+
+volumes:
+  autogestion-data:
+
+networks:
+  autogestion-net:
+    driver: bridge

@@ -1,0 +1,132 @@
+"""Capa de persistencia: conexión SQLite, esquema y datos de demostración."""
+import sqlite3
+import threading
+from pathlib import Path
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL,
+    correo TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    rol TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS clientes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    documento TEXT NOT NULL UNIQUE,
+    nombre TEXT NOT NULL,
+    telefono TEXT NOT NULL,
+    correo TEXT NOT NULL,
+    firma TEXT,
+    firma_fecha TEXT,
+    creado TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE TABLE IF NOT EXISTS vehiculos (
+    placa TEXT PRIMARY KEY,
+    marca TEXT NOT NULL,
+    modelo TEXT NOT NULL,
+    anio INTEGER NOT NULL,
+    color TEXT NOT NULL DEFAULT '',
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id)
+);
+CREATE TABLE IF NOT EXISTS repuestos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL UNIQUE,
+    nombre TEXT NOT NULL,
+    categoria TEXT NOT NULL,
+    ubicacion TEXT NOT NULL,
+    stock INTEGER NOT NULL CHECK (stock >= 0),
+    stock_minimo INTEGER NOT NULL CHECK (stock_minimo >= 0),
+    precio INTEGER NOT NULL CHECK (precio >= 0)
+);
+CREATE TABLE IF NOT EXISTS ordenes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    codigo TEXT NOT NULL UNIQUE,
+    fecha_ingreso TEXT NOT NULL,
+    placa TEXT NOT NULL REFERENCES vehiculos(placa),
+    diagnostico TEXT NOT NULL,
+    tareas TEXT NOT NULL DEFAULT '',
+    estado TEXT NOT NULL,
+    firma_digital TEXT
+);
+CREATE TABLE IF NOT EXISTS detalle_consumo (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    orden_id INTEGER NOT NULL REFERENCES ordenes(id),
+    repuesto_id INTEGER NOT NULL REFERENCES repuestos(id),
+    cantidad INTEGER NOT NULL CHECK (cantidad > 0),
+    subtotal INTEGER NOT NULL,
+    fecha TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS movimientos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    repuesto_id INTEGER NOT NULL REFERENCES repuestos(id),
+    cantidad INTEGER NOT NULL,
+    referencia TEXT NOT NULL,
+    fecha TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS notificaciones (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,
+    titulo TEXT NOT NULL,
+    mensaje TEXT NOT NULL,
+    cliente_id INTEGER REFERENCES clientes(id),
+    orden_id INTEGER REFERENCES ordenes(id),
+    canal TEXT NOT NULL DEFAULT 'pantalla',
+    leida INTEGER NOT NULL DEFAULT 0,
+    fecha TEXT NOT NULL
+);
+"""
+
+
+class Database:
+    """Envoltorio fino sobre sqlite3. Una conexión por proceso, protegida con un lock."""
+
+    def __init__(self, ruta: str):
+        if ruta != ":memory:":
+            Path(ruta).parent.mkdir(parents=True, exist_ok=True)
+        self.conn = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
+        self.conn.row_factory = sqlite3.Row
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.lock = threading.RLock()
+        self._en_tx = 0
+
+    def crear_esquema(self):
+        self.conn.executescript(ESQUEMA)
+
+    def query(self, sql, params=()):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(sql, params).fetchall()]
+
+    def one(self, sql, params=()):
+        filas = self.query(sql, params)
+        return filas[0] if filas else None
+
+    def execute(self, sql, params=()):
+        with self.lock:
+            cur = self.conn.execute(sql, params)
+            return cur.lastrowid
+
+    def transaccion(self):
+        db = self
+
+        class _Tx:
+            def __enter__(self):
+                db.lock.acquire()
+                if db._en_tx == 0:
+                    db.conn.execute("BEGIN")
+                db._en_tx += 1
+                return db
+
+            def __exit__(self, exc_type, exc, tb):
+                db._en_tx -= 1
+                try:
+                    if db._en_tx == 0:
+                        db.conn.execute("ROLLBACK" if exc_type else "COMMIT")
+                finally:
+                    db.lock.release()
+                return False
+
+        return _Tx()
+
+    def vacia(self):
+        return self.one("SELECT COUNT(*) AS n FROM repuestos")["n"] == 0

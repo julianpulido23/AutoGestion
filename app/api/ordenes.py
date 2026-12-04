@@ -1,0 +1,35 @@
+from flask import jsonify
+from . import api_bp
+from .comun import ag, cuerpo, requiere_jwt
+
+
+@api_bp.get("/ordenes")
+@requiere_jwt()
+def listar_ordenes():
+    return jsonify([o.to_dict() for o in ag().ordenes.listar()])
+
+
+@api_bp.post("/ordenes")
+@requiere_jwt()
+def crear_orden():
+    return jsonify(ag().ordenes.crearOrden(cuerpo()).to_dict()), 201
+
+
+@api_bp.get("/ordenes/<int:oid>")
+@requiere_jwt()
+def ver_orden(oid):
+    return jsonify(ag().ordenes.obtener(oid).to_dict())
+
+
+@api_bp.patch("/ordenes/<int:oid>/estado")
+@requiere_jwt()
+def estado_orden(oid):
+    d = cuerpo()
+    return jsonify(ag().ordenes.cambiar_estado(oid, d.get("estado"), bool(d.get("confirmar_sin_consumos"))).to_dict())
+
+
+@api_bp.post("/ordenes/<int:oid>/repuestos")
+@requiere_jwt()
+def repuesto_orden(oid):
+    d = cuerpo()
+    return jsonify(ag().ordenes.agregar_repuesto(oid, d.get("repuesto_id"), d.get("cantidad", 1)).to_dict()), 201

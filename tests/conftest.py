@@ -1,0 +1,29 @@
+import pytest
+from app import create_app
+from app.config import TestConfig
+
+
+@pytest.fixture
+def app():
+    return create_app(TestConfig)
+
+
+@pytest.fixture
+def client(app):
+    return app.test_client()
+
+
+@pytest.fixture
+def ag(app):
+    return app.extensions["ag"]
+
+
+@pytest.fixture
+def token(client):
+    r = client.post("/api/v1/auth/login", json={"correo": "admin@autogestion.com", "clave": "Admin123*"})
+    return r.get_json()["token"]
+
+
+@pytest.fixture
+def auth(token):
+    return {"Authorization": f"Bearer {token}"}

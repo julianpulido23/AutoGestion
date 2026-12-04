@@ -1,0 +1,278 @@
+openapi: 3.0.3
+info:
+  title: AutoGestión API
+  version: 1.0.0
+  description: >
+    API REST de AutoGestión (Nivel 2 de Richardson). Todos los endpoints, salvo /health y /auth/login,
+    requieren un token JWT en la cabecera `Authorization: Bearer <token>`.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+tags:
+  - name: Autenticación
+  - name: Clientes
+  - name: Órdenes
+  - name: Inventario
+  - name: Notificaciones
+  - name: Reportes
+paths:
+  /health:
+    get:
+      tags: [Autenticación]
+      security: []
+      summary: Estado del servicio
+      responses:
+        "200": { description: Servicio disponible }
+  /auth/login:
+    post:
+      tags: [Autenticación]
+      security: []
+      summary: Inicia sesión y entrega un JWT (contraseñas verificadas con bcrypt)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [correo, clave]
+              properties:
+                correo: { type: string, example: admin@autogestion.com }
+                clave: { type: string, example: Admin123* }
+      responses:
+        "200": { description: Token JWT y datos públicos del usuario }
+        "401": { $ref: "#/components/responses/NoAutorizado" }
+  /auth/me:
+    get:
+      tags: [Autenticación]
+      summary: Usuario autenticado
+      responses:
+        "200": { description: Usuario }
+        "401": { $ref: "#/components/responses/NoAutorizado" }
+  /clientes:
+    get:
+      tags: [Clientes]
+      summary: Lista clientes con sus vehículos
+      responses:
+        "200": { description: Lista de clientes }
+        "401": { $ref: "#/components/responses/NoAutorizado" }
+    post:
+      tags: [Clientes]
+      summary: Registra un cliente y su vehículo (RF-01)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NuevoCliente" }
+      responses:
+        "201": { description: Cliente creado }
+        "400": { $ref: "#/components/responses/DatoInvalido" }
+        "409": { description: "Error: El documento ya corresponde a un cliente activo" }
+  /clientes/{id}:
+    get:
+      tags: [Clientes]
+      summary: Ficha del cliente con vehículos y órdenes
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: Ficha }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+  /clientes/{id}/firma:
+    put:
+      tags: [Clientes]
+      summary: Captura la firma digital de autorización del diagnóstico
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { firma: { type: string, description: "data:image/png;base64,..." } } }
+      responses:
+        "200": { description: Firma guardada }
+        "400": { $ref: "#/components/responses/DatoInvalido" }
+  /vehiculos/{placa}/historial:
+    get:
+      tags: [Clientes]
+      summary: Historial de órdenes por placa (HU-04)
+      parameters:
+        - { name: placa, in: path, required: true, schema: { type: string, example: KLM-284 } }
+      responses:
+        "200": { description: Vehículo, propietario y órdenes }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+  /ordenes:
+    get:
+      tags: [Órdenes]
+      summary: Lista las órdenes de servicio
+      responses:
+        "200": { description: Lista de órdenes }
+    post:
+      tags: [Órdenes]
+      summary: Crea una orden vinculada a la placa (RF-02) y descuenta repuestos (RF-03)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NuevaOrden" }
+      responses:
+        "201": { description: Orden creada en estado En Diagnóstico }
+        "400": { $ref: "#/components/responses/DatoInvalido" }
+        "401": { $ref: "#/components/responses/NoAutorizado" }
+        "404": { description: La placa no está registrada }
+        "409": { description: Stock insuficiente de repuesto (no se guarda nada) }
+  /ordenes/{id}:
+    get:
+      tags: [Órdenes]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      summary: Detalle de una orden
+      responses:
+        "200": { description: Orden }
+        "401": { $ref: "#/components/responses/NoAutorizado" }
+        "404": { $ref: "#/components/responses/NoEncontrado" }
+  /ordenes/{id}/estado:
+    patch:
+      tags: [Órdenes]
+      summary: Cambia el estado y notifica al cliente (RF-04)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                estado: { type: string, enum: [En Diagnóstico, En Reparación, Listo para Entrega, Entregado] }
+                confirmar_sin_consumos: { type: boolean }
+      responses:
+        "200": { description: Estado actualizado }
+        "409": { description: "requiere_confirmacion: ¿Desea cerrar la orden sin consumos de repuestos?" }
+  /ordenes/{id}/repuestos:
+    post:
+      tags: [Órdenes]
+      summary: Asigna un repuesto a la orden y descuenta el stock
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ItemRepuesto" }
+      responses:
+        "201": { description: Repuesto asignado }
+        "409": { description: Stock insuficiente }
+  /inventario:
+    get:
+      tags: [Inventario]
+      summary: Catálogo de repuestos
+      responses:
+        "200": { description: Repuestos }
+        "401": { $ref: "#/components/responses/NoAutorizado" }
+    post:
+      tags: [Inventario]
+      summary: Crea un repuesto (solo propietario)
+      responses:
+        "201": { description: Repuesto creado }
+        "403": { description: Rol sin permiso }
+  /inventario/{id}:
+    put:
+      tags: [Inventario]
+      summary: Edita un repuesto (solo propietario; el stock cambia solo por movimientos)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: Repuesto actualizado }
+        "403": { description: Rol sin permiso }
+  /inventario/{id}/entradas:
+    post:
+      tags: [Inventario]
+      summary: Registra una entrada de stock
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "201": { description: Entrada registrada }
+  /inventario/{id}/salidas:
+    post:
+      tags: [Inventario]
+      summary: Registra una salida (descontarStock; nunca deja saldos negativos)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "201": { description: Salida registrada }
+        "409": { description: Stock insuficiente }
+  /inventario/movimientos:
+    get:
+      tags: [Inventario]
+      summary: Últimos movimientos
+      responses:
+        "200": { description: Movimientos }
+  /inventario/resumen:
+    get:
+      tags: [Inventario]
+      summary: Indicadores del inventario
+      responses:
+        "200": { description: Resumen }
+  /inventario/export.csv:
+    get:
+      tags: [Inventario]
+      summary: Exporta el catálogo en CSV
+      responses:
+        "200": { description: Archivo CSV, content: { text/csv: {} } }
+  /notificaciones:
+    get:
+      tags: [Notificaciones]
+      summary: Historial de avisos al cliente
+      responses:
+        "200": { description: Notificaciones }
+  /notificaciones/{id}/leida:
+    patch:
+      tags: [Notificaciones]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      summary: Marca una notificación como leída
+      responses:
+        "200": { description: OK }
+  /notificaciones/marcar-todas:
+    post:
+      tags: [Notificaciones]
+      summary: Marca todas como leídas
+      responses:
+        "200": { description: OK }
+  /reportes:
+    get:
+      tags: [Reportes]
+      summary: Órdenes por estado e inventario que requiere atención
+      responses:
+        "200": { description: Reporte }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id: { name: id, in: path, required: true, schema: { type: integer } }
+  responses:
+    NoAutorizado: { description: Falta el token o es inválido }
+    NoEncontrado: { description: Recurso no encontrado }
+    DatoInvalido: { description: Datos inválidos }
+  schemas:
+    NuevoCliente:
+      type: object
+      required: [documento, nombre, telefono, correo, placa, marca, modelo, anio]
+      properties:
+        documento: { type: string, example: "1020304050" }
+        nombre: { type: string, example: Sofía Rojas }
+        telefono: { type: string, example: "3104567890", description: 10 dígitos }
+        correo: { type: string, example: sofia@email.com }
+        placa: { type: string, example: ABC-123 }
+        marca: { type: string, example: Kia }
+        modelo: { type: string, example: Picanto }
+        anio: { type: integer, example: 2021 }
+        color: { type: string }
+        firma: { type: string, nullable: true }
+    ItemRepuesto:
+      type: object
+      properties:
+        repuesto_id: { type: integer, example: 4 }
+        cantidad: { type: integer, example: 1 }
+    NuevaOrden:
+      type: object
+      required: [placa, diagnostico]
+      properties:
+        placa: { type: string, example: KLM-284 }
+        diagnostico: { type: string, example: Cambio de aceite y revisión general }
+        tareas: { type: string }
+        estado: { type: string, enum: [En Diagnóstico, En Reparación] }
+        repuestos:
+          type: array
+          items: { $ref: "#/components/schemas/ItemRepuesto" }

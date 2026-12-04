@@ -1,0 +1,18 @@
+# Despliegue en Render (Blueprint). En Render: New → Blueprint → elegir este repositorio.
+services:
+  - type: web
+    name: autogestion
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: SECRET_KEY
+        generateValue: true
+      - key: FORCE_HTTPS
+        value: "1"
+      - key: DATABASE_PATH
+        value: /tmp/autogestion.db

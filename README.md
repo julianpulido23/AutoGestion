@@ -1,56 +1,128 @@
-# AutoGestion
-# AutoGestión - Sistema de Gestión para Taller Automotriz
+# AutoGestión
 
-## Modelo del Dominio (FPI-09)
+**Software para la gestión de talleres automotrices** · Proyecto académico · Ingeniería de Sistemas · Universidad de Pamplona
+Ingeniería de Software II · Héctor Julián Pulido Aldana · Profesor: Miguel Eduardo Posada Haddad
 
-```mermaid
-classDiagram
-    class Cliente {
-        +int id_cliente
-        +string documento_identidad
-        +string nombre_completo
-        +string telefono_contacto
-        +string correo_electronico
-    }
+AutoGestión centraliza la operación y el inventario del taller en un MVP. Reemplaza los cuadernos y los archivos dispersos por una sola fuente de información: cada vehículo, orden y repuesto queda trazable por placa, y el cliente recibe el estado de su vehículo sin tener que llamar.
 
-    class Vehiculo {
-        +string placa
-        +string marca
-        +string modelo
-        +int anio_fabricacion
-        +string color
-        +int id_cliente
-    }
+## Funcionalidades (requisitos principales)
 
-    class OrdenDeServicio {
-        +int id_orden
-        +string codigo_orden
-        +date fecha_ingreso
-        +string diagnostico_inicial
-        +string estado_servicio
-        +string firma_digital
-        +string placa
-    }
+| Código | Requisito | Dónde está en la app |
+|---|---|---|
+| RF-01 | Registro de clientes y vehículos: documento, contacto y placa | *Clientes y vehículos* → “Registrar cliente y vehículo” (incluye firma digital) |
+| RF-02 | Órdenes de servicio: diagnóstico, tareas y repuestos por placa | *Órdenes de servicio* → “Crear orden de servicio” / “Gestionar” |
+| RF-03 | Inventario con descuento automático: stock y alertas de mínimo | *Inventario* (entradas, salidas, alertas, CSV). Al asignar un repuesto a una orden el stock baja solo |
+| RF-04 | Estado de la orden y aviso al cliente: diagnóstico → reparación → listo | Botones de estado en la orden, *Flujo rápido para patio* y *Notificaciones* |
+| HU-04 | Historial de mantenimiento por placa | *Historial por placa* |
+| HU-05 | Reportes | *Reportes*: órdenes por estado e inventario que requiere atención |
 
-    class DetalleConsumo {
-        +int id_detalle
-        +int id_orden
-        +int id_repuesto
-        +int cantidad_utilizada
-        +float subtotal
-    }
+Requisitos no funcionales:
 
-    class Repuesto {
-        +int id_repuesto
-        +string codigo_referencia
-        +string nombre_repuesto
-        +float precio_unitario
-        +int stock_disponible
-        +int stock_minimo
-    }
+- **RNF-01 · Carga ≤ 1,5 s en móvil:** frontend sin frameworks, sin dependencias de CDN y con fuentes locales.
+- **RNF-02 · Estado en ≤ 3 toques:** el *Flujo rápido para patio* cambia el estado en 2 toques (vehículo y nuevo estado), o en 3 si hay que confirmar.
+- **RNF-03 · bcrypt + TLS:** las contraseñas se guardan con bcrypt, las sesiones usan JWT y en producción se fuerza HTTPS con HSTS.
 
-    Cliente "1" -- "0..*" Vehiculo : posee
-    Vehiculo "1" -- "0..*" OrdenDeServicio : registra
-    OrdenDeServicio "1" -- "0..*" DetalleConsumo : incluye
-    Repuesto "1" -- "0..*" DetalleConsumo : asignado_a
+## Arquitectura del software
+
+La app usa un diseño por capas, aplica SOLID y mantiene bajo acoplamiento:
+
 ```
+1. Presentación web        app/static/        Panel del taller · vista de patio móvil · firma digital
+2. API REST/controladores  app/api/           Recibe solicitudes HTTPS/JSON y valida los datos (JWT)
+3. Servicios de negocio    app/services/      OrdenService · InventarioService · NotificacionService
+4. Persistencia y dominio  app/persistence/   Cliente · Vehículo · Orden · Repuesto · DetalleConsumo
+                           app/domain/
+Transversal:  Seguridad (bcrypt · HTTPS/TLS 1.2+)  ·  Mensajería asíncrona (INotificadorService · SMS / WhatsApp)
+```
+
+- **Stack:** Python 3.11 + Flask (backend), SQLite (base de datos) y HTML5 + CSS + JavaScript (frontend web y móvil).
+- **Inyección de dependencias:** `app/contenedor.py` arma los servicios. Los servicios dependen de repositorios, no de SQL (DIP).
+- **Puerto de notificación:** `INotificadorService` tiene dos adaptadores: `NotificadorPantalla` (el MVP) y `NotificadorSmsWhatsApp`, que es asíncrono y está listo para conectarse a un proveedor.
+- **Contrato de la API:** [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (OpenAPI 3.0, Nivel 2 de Richardson, JWT).
+- **Diagramas UML:** [`docs/architecture/design_diagrams.md`](docs/architecture/design_diagrams.md).
+
+## Cómo ejecutarlo en su computador
+
+Requisito: Python 3.11 o superior.
+
+```bash
+# 1. Instalar dependencias
+pip install -r requirements.txt
+
+# 2. Iniciar el servidor
+python run.py
+
+# 3. Abrir en el navegador
+#    http://localhost:5000
+```
+
+Cuentas de demostración:
+
+| Rol | Correo | Contraseña |
+|---|---|---|
+| Propietario del taller | admin@autogestion.com | Admin123* |
+| Mecánico de patio | mecanico@autogestion.com | Mecanico123* |
+
+La primera vez se crea la base `instance/autogestion.db` con los datos de demostración del póster: 7 repuestos, 51 unidades, 2 órdenes activas y 3 alertas. Para volver a empezar, borre ese archivo.
+
+**Modo demostración sin servidor:** si abre la app con `?demo=1` (o la publica como página estática), funciona solo en el navegador con las mismas reglas de negocio y guarda los datos en `localStorage`.
+
+### Con Docker
+
+```bash
+docker compose up -d --build
+# http://localhost:8000
+```
+
+## Pruebas y validación
+
+```bash
+pytest -v
+```
+
+Las 24 pruebas automatizadas incluyen las tres del póster:
+
+| Prueba del póster | Archivo | Resultado esperado |
+|---|---|---|
+| Creación de órdenes: `crearOrden_conPlacaValida` | `tests/test_ordenes.py` | **201** y la orden queda vinculada a la placa |
+| Inventario, stock insuficiente: `descontarStock_cantidadInsuficiente` | `tests/test_inventario.py` | Lanza una **excepción** y no deja saldos negativos |
+| Autenticación y HTTPS (bcrypt + JWT) | `tests/test_auth.py` | Hash bcrypt, JWT válido, 401 sin token, redirección a HTTPS con HSTS |
+
+Además, el pipeline de GitHub Actions (`.github/workflows/ci.yml`) ejecuta **linter → pruebas → build de Docker** en cada push.
+
+## Despliegue en Render (gratis)
+
+1. Entre a [render.com](https://render.com) con su cuenta de GitHub.
+2. Haga clic en **New → Blueprint** y elija el repositorio `AutoGestion`.
+3. Render lee `render.yaml`, instala, arranca con gunicorn y genera la `SECRET_KEY` automáticamente. Después haga clic en **Apply**.
+4. En 2 o 3 minutos queda publicado en `https://autogestion-XXXX.onrender.com`.
+
+Tenga en cuenta dos cosas del plan gratuito:
+
+- El servicio se “duerme” tras 15 minutos sin uso, y la primera visita después de eso tarda unos 30 a 50 segundos.
+- La base SQLite vive en `/tmp`, así que al reiniciarse el servicio vuelve a los datos de demostración. Para una feria esto viene bien. Para guardar datos de forma permanente, agregue un disco persistente o una base PostgreSQL de Render y cambie `DATABASE_PATH`.
+
+## Estructura del proyecto
+
+```
+app/
+  __init__.py          create_app(): rutas, HTTPS forzado, cabeceras de seguridad y errores
+  config.py            Configuración por variables de entorno
+  contenedor.py        Composición de dependencias
+  domain/              Modelos (Cliente, Vehiculo, OrdenDeServicio, Repuesto, DetalleConsumo) y excepciones
+  persistence/         SQLite: esquema, repositorios y datos de demostración
+  services/            Reglas de negocio: órdenes, inventario, clientes, notificaciones, auth y reportes
+  api/                 Controladores REST /api/v1 (protegidos con JWT)
+  static/              Interfaz web: index.html, css/, js/, fuentes y logo
+tests/                 Pruebas con pytest
+docs/api/openapi.yaml  Contrato de la API
+Dockerfile, docker-compose.yml, render.yaml, .github/workflows/ci.yml
+```
+
+## Referencias
+
+- IEEE Computer Society. *SWEBOK Guide*, versión 4.0.
+- ISO/IEC/IEEE 12207. *Software Life Cycle Processes*.
+- ISO/IEC/IEEE 29148:2018. *Requirements Engineering*.
+- Brooks, F. *The Mythical Man-Month* · Scrum Guide 2020.
+- Martin, R. C. *Clean Code* · Fowler, M. *Refactoring*.
