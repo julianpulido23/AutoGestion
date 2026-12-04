@@ -5,7 +5,8 @@ from .comun import ag, cuerpo, requiere_jwt
 
 @api_bp.get("/health")
 def health():
-    return jsonify(estado="ok", servicio="AutoGestión API", version="1.0.0")
+    return jsonify(estado="ok", servicio="AutoGestión API", version="1.0.0",
+                   base_datos="postgresql" if ag().db.postgres else "sqlite")
 
 
 @api_bp.post("/auth/login")
