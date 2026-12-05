@@ -25,12 +25,13 @@ class InventarioService:
                 raise DatoInvalidoError(f"El campo {k} es obligatorio.")
         try:
             stock, minimo, precio = int(base.get("stock", 0)), int(base.get("stock_minimo", 0)), int(base.get("precio", 0))
+            venta = int(base.get("precio_venta") or round(precio * 1.4))
         except (TypeError, ValueError):
-            raise DatoInvalidoError("Existencias, mínimo y costo deben ser números.")
-        if stock < 0 or minimo < 0 or precio < 0:
+            raise DatoInvalidoError("Existencias, mínimo, costo y precio de venta deben ser números.")
+        if stock < 0 or minimo < 0 or precio < 0 or venta < 0:
             raise DatoInvalidoError("Los valores no pueden ser negativos.")
         return Repuesto(parcial.id if parcial else None, base["codigo"].strip().upper(), base["nombre"].strip(),
-                        base["categoria"].strip(), base["ubicacion"].strip(), stock, minimo, precio)
+                        base["categoria"].strip(), base["ubicacion"].strip(), stock, minimo, precio, venta)
 
     def crear(self, datos):
         r = self._validar(datos)
@@ -52,11 +53,14 @@ class InventarioService:
         self.repo.actualizar(r)
         return r
 
-    def registrar_entrada(self, rid, cantidad, referencia="Compra / lote"):
+    def registrar_entrada(self, rid, cantidad, referencia="Compra / lote", costo=None):
+        """Suma existencias. Si viene de una compra, el costo del repuesto pasa a ser el de esa compra."""
         cantidad = self._cantidad(cantidad)
         with self.db.transaccion():
             r = self.obtener(rid)
             r.stock += cantidad
+            if costo is not None:
+                r.precio = int(costo)
             self.repo.actualizar(r)
             self.repo.registrar_movimiento(r.id, cantidad, referencia or "Compra / lote", ahora())
         return r
@@ -92,13 +96,15 @@ class InventarioService:
             "unidades": sum(r.stock for r in reps),
             "bajo_minimo": len(bajos),
             "valor": sum(r.stock * r.precio for r in reps),
+            "valor_venta": sum(r.stock * r.precio_cliente for r in reps),
             "unidades_faltantes": sum(r.stock_minimo - r.stock for r in bajos),
             "alertas": [r.to_dict() for r in bajos],
         }
 
     def csv(self):
-        filas = ["codigo,repuesto,categoria,ubicacion,existencias,stock_minimo,costo_unitario,estado"]
+        filas = ["codigo,repuesto,categoria,ubicacion,existencias,stock_minimo,costo_unitario,precio_venta,estado"]
         for r in self.repo.listar():
             estado = "Stock bajo" if r.bajo_minimo else "Disponible"
-            filas.append(f'{r.codigo},"{r.nombre}",{r.categoria},{r.ubicacion},{r.stock},{r.stock_minimo},{r.precio},{estado}')
+            filas.append(f'{r.codigo},"{r.nombre}",{r.categoria},{r.ubicacion},{r.stock},{r.stock_minimo},'
+                         f'{r.precio},{r.precio_cliente},{estado}')
         return "﻿" + "\n".join(filas) + "\n"

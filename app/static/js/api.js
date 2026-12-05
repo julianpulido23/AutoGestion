@@ -49,6 +49,16 @@ const Api = (() => {
     token = d.token; store.set(TOKEN_KEY, token);
     return d.usuario;
   }
+  async function registro(datos) {
+    const d = await request('POST', '/auth/registro', datos);
+    token = d.token; store.set(TOKEN_KEY, token);
+    return d.usuario;
+  }
+  async function agendar(datos) {
+    const d = await request('POST', '/citas', datos);
+    if (d.token) { token = d.token; store.set(TOKEN_KEY, token); }
+    return d;
+  }
   async function usuarioActual() {
     if (modo === 'demo') return { nombre: 'Administrador', rol: 'Propietario del taller', demo: true };
     if (!token) return null;
@@ -71,7 +81,7 @@ const Api = (() => {
   }
 
   return {
-    ApiError, detectar, login, usuarioActual, cerrarSesion, descargarCsv,
+    ApiError, detectar, login, registro, agendar, usuarioActual, cerrarSesion, descargarCsv,
     get modo() { return modo; },
     get: (p) => request('GET', p),
     post: (p, b) => request('POST', p, b),

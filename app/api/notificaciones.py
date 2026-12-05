@@ -21,3 +21,9 @@ def leer_notificacion(nid):
 def leer_todas():
     ag().notificaciones.marcar_todas()
     return jsonify(ok=True)
+
+
+@api_bp.get("/notificaciones/canales")
+@requiere_jwt()
+def canales_notificacion():
+    return jsonify(ag().notificaciones.canales())

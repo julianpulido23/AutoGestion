@@ -1,6 +1,6 @@
 """Repositorios: única capa que conoce SQL. Los servicios dependen de ellos, no de sqlite (DIP)."""
 from ..services.reloj import ahora
-from ..domain.modelos import Cliente, Vehiculo, Repuesto, OrdenDeServicio, DetalleConsumo
+from ..domain.modelos import Cliente, Vehiculo, Repuesto, OrdenDeServicio, DetalleConsumo, ServicioOrden, Proveedor
 
 
 class ClienteRepositorio:
@@ -60,13 +60,15 @@ class RepuestoRepositorio:
 
     def crear(self, r: Repuesto) -> int:
         return self.db.execute(
-            "INSERT INTO repuestos(codigo, nombre, categoria, ubicacion, stock, stock_minimo, precio) VALUES (?,?,?,?,?,?,?)",
-            (r.codigo, r.nombre, r.categoria, r.ubicacion, r.stock, r.stock_minimo, r.precio))
+            "INSERT INTO repuestos(codigo, nombre, categoria, ubicacion, stock, stock_minimo, precio, precio_venta) "
+            "VALUES (?,?,?,?,?,?,?,?)",
+            (r.codigo, r.nombre, r.categoria, r.ubicacion, r.stock, r.stock_minimo, r.precio, r.precio_venta))
 
     def actualizar(self, r: Repuesto):
         self.db.execute(
-            "UPDATE repuestos SET codigo=?, nombre=?, categoria=?, ubicacion=?, stock=?, stock_minimo=?, precio=? WHERE id=?",
-            (r.codigo, r.nombre, r.categoria, r.ubicacion, r.stock, r.stock_minimo, r.precio, r.id))
+            "UPDATE repuestos SET codigo=?, nombre=?, categoria=?, ubicacion=?, stock=?, stock_minimo=?, precio=?, precio_venta=? "
+            "WHERE id=?",
+            (r.codigo, r.nombre, r.categoria, r.ubicacion, r.stock, r.stock_minimo, r.precio, r.precio_venta, r.id))
 
     def registrar_movimiento(self, rid, cantidad, referencia, fecha):
         self.db.execute("INSERT INTO movimientos(repuesto_id, cantidad, referencia, fecha) VALUES (?,?,?,?)",
@@ -86,6 +88,8 @@ class OrdenRepositorio:
         o = OrdenDeServicio(**fila)
         o.detalles = [DetalleConsumo(**d) for d in
                       self.db.query("SELECT * FROM detalle_consumo WHERE orden_id=? ORDER BY id", (o.id,))]
+        o.servicios = [ServicioOrden(**s) for s in
+                       self.db.query("SELECT * FROM servicios_orden WHERE orden_id=? ORDER BY id", (o.id,))]
         return o
 
     def listar(self):
@@ -111,6 +115,17 @@ class OrdenRepositorio:
     def actualizar_estado(self, oid, estado):
         self.db.execute("UPDATE ordenes SET estado=? WHERE id=?", (estado, oid))
 
+    def agregar_servicio(self, s: ServicioOrden):
+        return self.db.execute("INSERT INTO servicios_orden(orden_id, descripcion, valor, fecha) VALUES (?,?,?,?)",
+                               (s.orden_id, s.descripcion, s.valor, s.fecha))
+
+    def siguiente_factura(self):
+        r = self.db.one("SELECT MAX(CAST(SUBSTR(numero_factura,3) AS INTEGER)) AS n FROM ordenes WHERE numero_factura IS NOT NULL")
+        return f"F-{(r['n'] or 0) + 1:04d}"
+
+    def facturar(self, oid, numero, fecha):
+        self.db.execute("UPDATE ordenes SET numero_factura=?, fecha_factura=? WHERE id=?", (numero, fecha, oid))
+
     def agregar_detalle(self, d: DetalleConsumo):
         return self.db.execute(
             "INSERT INTO detalle_consumo(orden_id, repuesto_id, cantidad, subtotal, fecha) VALUES (?,?,?,?,?)",
@@ -123,7 +138,7 @@ class NotificacionRepositorio:
 
     def listar(self):
         return self.db.query(
-            "SELECT n.*, c.nombre AS cliente, o.codigo AS orden FROM notificaciones n "
+            "SELECT n.*, c.nombre AS cliente, c.telefono, c.correo, o.codigo AS orden FROM notificaciones n "
             "LEFT JOIN clientes c ON c.id=n.cliente_id LEFT JOIN ordenes o ON o.id=n.orden_id "
             "ORDER BY n.fecha DESC, n.id DESC")
 
@@ -132,11 +147,83 @@ class NotificacionRepositorio:
             "INSERT INTO notificaciones(tipo, titulo, mensaje, cliente_id, orden_id, canal, fecha) VALUES (?,?,?,?,?,?,?)",
             (tipo, titulo, mensaje, cliente_id, orden_id, canal, fecha))
 
+    def de_cliente(self, cid):
+        return self.db.query(
+            "SELECT n.id, n.tipo, n.titulo, n.mensaje, n.fecha, o.codigo AS orden FROM notificaciones n "
+            "LEFT JOIN ordenes o ON o.id=n.orden_id WHERE n.cliente_id=? ORDER BY n.fecha DESC, n.id DESC", (cid,))
+
+    def guardar_entregas(self, nid, entregas):
+        self.db.execute("UPDATE notificaciones SET entregas=? WHERE id=?", (entregas, nid))
+
     def marcar_leida(self, nid):
         self.db.execute("UPDATE notificaciones SET leida=1 WHERE id=?", (nid,))
 
     def marcar_todas(self):
         self.db.execute("UPDATE notificaciones SET leida=1")
+
+
+class ProveedorRepositorio:
+    def __init__(self, db):
+        self.db = db
+
+    def listar(self):
+        return [Proveedor(**r) for r in self.db.query("SELECT * FROM proveedores ORDER BY nombre")]
+
+    def por_id(self, pid):
+        r = self.db.one("SELECT * FROM proveedores WHERE id=?", (pid,))
+        return Proveedor(**r) if r else None
+
+    def por_nombre(self, nombre):
+        r = self.db.one("SELECT * FROM proveedores WHERE LOWER(nombre)=LOWER(?)", (nombre.strip(),))
+        return Proveedor(**r) if r else None
+
+    def crear(self, p: Proveedor) -> int:
+        return self.db.execute(
+            "INSERT INTO proveedores(nombre, nit, telefono, correo, direccion, creado) VALUES (?,?,?,?,?,?)",
+            (p.nombre, p.nit, p.telefono, p.correo, p.direccion, p.creado or ahora()))
+
+    def actualizar(self, p: Proveedor):
+        self.db.execute("UPDATE proveedores SET nombre=?, nit=?, telefono=?, correo=?, direccion=? WHERE id=?",
+                        (p.nombre, p.nit, p.telefono, p.correo, p.direccion, p.id))
+
+
+class CompraRepositorio:
+    def __init__(self, db):
+        self.db = db
+
+    def _items(self, cid):
+        return self.db.query(
+            "SELECT i.*, r.codigo, r.nombre AS repuesto FROM compra_items i JOIN repuestos r ON r.id=i.repuesto_id "
+            "WHERE i.compra_id=? ORDER BY i.id", (cid,))
+
+    def listar(self):
+        filas = self.db.query(
+            "SELECT c.*, p.nombre AS proveedor FROM compras c JOIN proveedores p ON p.id=c.proveedor_id "
+            "ORDER BY c.fecha DESC, c.id DESC")
+        for f in filas:
+            f["items"] = self._items(f["id"])
+        return filas
+
+    def por_id(self, cid):
+        f = self.db.one(
+            "SELECT c.*, p.nombre AS proveedor, p.nit, p.telefono, p.correo, p.direccion FROM compras c "
+            "JOIN proveedores p ON p.id=c.proveedor_id WHERE c.id=?", (cid,))
+        if f:
+            f["items"] = self._items(cid)
+        return f
+
+    def siguiente_numero(self):
+        r = self.db.one("SELECT MAX(CAST(SUBSTR(numero,3) AS INTEGER)) AS n FROM compras")
+        return f"C-{(r['n'] or 0) + 1:04d}"
+
+    def crear(self, numero, proveedor_id, fecha, total, notas):
+        return self.db.execute("INSERT INTO compras(numero, proveedor_id, fecha, total, notas) VALUES (?,?,?,?,?)",
+                               (numero, proveedor_id, fecha, total, notas))
+
+    def agregar_item(self, compra_id, repuesto_id, cantidad, costo, subtotal):
+        self.db.execute(
+            "INSERT INTO compra_items(compra_id, repuesto_id, cantidad, costo_unitario, subtotal) VALUES (?,?,?,?,?)",
+            (compra_id, repuesto_id, cantidad, costo, subtotal))
 
 
 class UsuarioRepositorio:
@@ -148,3 +235,13 @@ class UsuarioRepositorio:
 
     def por_id(self, uid):
         return self.db.one("SELECT * FROM usuarios WHERE id=?", (uid,))
+
+    def por_cliente(self, cid):
+        return self.db.one("SELECT * FROM usuarios WHERE cliente_id=?", (cid,))
+
+    def crear(self, nombre, correo, password_hash, rol, cliente_id=None):
+        return self.db.execute("INSERT INTO usuarios(nombre, correo, password_hash, rol, cliente_id) VALUES (?,?,?,?,?)",
+                               (nombre, correo.lower().strip(), password_hash, rol, cliente_id))
+
+    def cambiar_clave(self, uid, password_hash):
+        self.db.execute("UPDATE usuarios SET password_hash=? WHERE id=?", (password_hash, uid))

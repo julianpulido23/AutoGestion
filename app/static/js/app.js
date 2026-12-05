@@ -6,7 +6,7 @@
   const $ = (sel, el = document) => el.querySelector(sel);
   const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const money = (n) => '$ ' + Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const money = (n) => { const v = Math.round(Number(n) || 0); return (v < 0 ? '−$ ' : '$ ') + Math.abs(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.'); };
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
   function fecha(f, conHora = true) {
@@ -38,17 +38,19 @@
   }
 
   /* ───────────── Estado ───────────── */
-  const S = { usuario: null, clientes: [], ordenes: [], repuestos: [], movimientos: [], notificaciones: [], filtros: {} };
+  const S = { usuario: null, clientes: [], ordenes: [], repuestos: [], movimientos: [], notificaciones: [], compras: [], proveedores: [], canales: {}, citas: [], solicitudes: [], filtros: {} };
   const vehiculos = () => S.clientes.flatMap((c) => c.vehiculos.map((v) => ({ ...v, cliente: c })));
   const vehiculo = (placa) => vehiculos().find((v) => v.placa === placa);
   const repuesto = (id) => S.repuestos.find((r) => r.id === id);
   const bajos = () => S.repuestos.filter((r) => r.stock < r.stock_minimo);
 
   async function cargar() {
-    const [clientes, ordenes, repuestos, movimientos, notificaciones] = await Promise.all([
+    const [clientes, ordenes, repuestos, movimientos, notificaciones, compras, proveedores, canales, citas, solicitudes] = await Promise.all([
       Api.get('/clientes'), Api.get('/ordenes'), Api.get('/inventario'), Api.get('/inventario/movimientos'), Api.get('/notificaciones'),
+      Api.get('/compras'), Api.get('/proveedores'), Api.get('/notificaciones/canales').catch(() => ({})),
+      Api.get('/citas').catch(() => []), Api.get('/solicitudes').catch(() => []),
     ]);
-    Object.assign(S, { clientes, ordenes, repuestos, movimientos, notificaciones });
+    Object.assign(S, { clientes, ordenes, repuestos, movimientos, notificaciones, compras, proveedores, canales, citas, solicitudes });
   }
   async function refrescar() { await cargar(); render(); }
 
@@ -61,7 +63,9 @@
   const RUTAS = [
     { id: 'panel', label: 'Panel principal', icon: 'grid', title: 'Resumen del taller', view: vistaPanel },
     { id: 'inventario', label: 'Inventario', icon: 'list', title: 'Inventario', view: vistaInventario },
+    { id: 'compras', label: 'Compras de stock', icon: 'cart', title: 'Compras de stock', view: vistaCompras },
     { id: 'ordenes', label: 'Órdenes de servicio', icon: 'wrench', title: 'Órdenes de servicio', view: vistaOrdenes },
+    { id: 'citas', label: 'Citas', icon: 'calendar', title: 'Citas y cotizaciones', view: vistaCitas },
     { id: 'clientes', label: 'Clientes y vehículos', icon: 'user', title: 'Clientes y vehículos', view: vistaClientes },
     { id: 'notificaciones', label: 'Notificaciones', icon: 'bell', title: 'Notificaciones', view: vistaNotificaciones },
     { id: 'reportes', label: 'Reportes', icon: 'bars', title: 'Reportes', view: vistaReportes },
@@ -86,7 +90,8 @@
         </div>
         <div class="menu-label">MENÚ PRINCIPAL</div>
         <nav class="nav">
-          ${RUTAS.map((r) => `<a href="#/${r.id}" class="${r.id === ruta.id ? 'active' : ''}">${icon(r.icon)}<span>${r.label}</span></a>`).join('')}
+          ${RUTAS.map((r) => { const n = r.id === 'citas' ? S.citas.filter((c) => c.estado === 'Pendiente').length + S.solicitudes.filter((x) => x.estado === 'Pendiente').length : 0;
+            return `<a href="#/${r.id}" class="${r.id === ruta.id ? 'active' : ''}">${icon(r.icon)}<span>${r.label}</span>${n ? `<em class="nav-count">${n}</em>` : ''}</a>`; }).join('')}
         </nav>
         <div class="sidebar-spacer"></div>
         <div class="guide-card">
@@ -252,6 +257,7 @@
             <option value="bajo" ${f.estado === 'bajo' ? 'selected' : ''}>Stock bajo</option>
           </select>
           <button class="btn btn-light" data-act="csv" style="height:34px">${icon('download')}Exportar CSV</button>
+          <button class="btn btn-light" data-act="pdf-inventario" style="height:34px">${icon('pdf')}Reporte PDF</button>
         </div>
         <div class="table-wrap"><table class="tbl">
           <thead><tr><th>Repuesto</th><th>Categoría</th><th>Existencias</th><th>Stock mínimo</th><th>Costo unitario</th><th>Estado</th><th>Acciones</th></tr></thead>
@@ -332,7 +338,7 @@
       <div class="card card-pad">
         <div class="card-head"><div><h3 class="card-title">Directorio de clientes</h3><p class="card-sub">Selecciona un cliente para consultar sus datos y servicios.</p></div></div>
         <div class="table-wrap"><table class="tbl">
-          <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Vehículo</th><th>Placa</th><th>Firma</th><th>Acción</th></tr></thead>
+          <thead><tr><th>Cliente</th><th>Documento</th><th>Contacto</th><th>Vehículo</th><th>Placa</th><th>Órdenes</th><th>Firma</th><th>Acción</th></tr></thead>
           <tbody>${lista.map((c) => {
             const v = c.vehiculos[0] || {};
             return `<tr>
@@ -341,28 +347,48 @@
               <td><div>${esc(c.telefono)}</div><div class="td-sub">${esc(c.correo)}</div></td>
               <td><div>${esc(`${v.marca || ''} ${v.modelo || ''}`)}</div><div class="td-sub">${esc(v.anio || '')}</div></td>
               <td><span class="plate">${esc(v.placa || '')}</span></td>
+              <td>${(c.ordenes || []).length ? `<button class="link" data-orden="${c.ordenes[0].id}">${esc(c.ordenes[0].codigo)}</button> ${badgeEstado(c.ordenes[0].estado)}<div class="td-sub">${plural(c.ordenes.length, 'orden', 'órdenes')} · ${money(c.ordenes.reduce((a, x) => a + x.total, 0))}</div>` : '<span style="color:var(--muted)">Sin órdenes</span>'}</td>
               <td>${c.firma ? '<span class="badge b-green">Capturada</span>' : '<span class="badge b-orange">Pendiente</span>'}</td>
-              <td><button class="btn btn-soft btn-sm" data-cliente="${c.id}">Ver ficha →</button></td></tr>`;
-          }).join('') || '<tr><td colspan="7"><div class="empty">No hay clientes que coincidan con la búsqueda.</div></td></tr>'}
+              <td><div class="act-group" style="gap:6px"><button class="btn btn-soft btn-sm" data-cliente="${c.id}">Ver ficha →</button>
+                <button class="act plus" title="Nueva orden para ${esc(c.nombre)}" data-nueva-orden-placa="${esc(v.placa || '')}">+</button></div></td></tr>`;
+          }).join('') || '<tr><td colspan="8"><div class="empty">No hay clientes que coincidan con la búsqueda.</div></td></tr>'}
           </tbody></table></div>
       </div>`;
+  }
+
+  const telIntl = (t) => { const d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? '57' + d : d; };
+  const ETIQUETA_CANAL = { whatsapp: 'WhatsApp', sms: 'SMS', correo: 'Correo' };
+  function enlacesAviso(n) {
+    const texto = `Hola ${n.cliente || ''}, le escribimos de ${TALLER.nombre}. ${n.mensaje} (Orden ${n.orden || ''})`;
+    return `<div class="notif-send">
+      <a class="send-btn wa" target="_blank" rel="noopener" href="https://wa.me/${telIntl(n.telefono)}?text=${encodeURIComponent(texto)}">${icon('whatsapp')}WhatsApp</a>
+      <a class="send-btn" href="mailto:${esc(n.correo || '')}?subject=${encodeURIComponent(`${TALLER.nombre} · ${n.titulo}`)}&body=${encodeURIComponent(texto)}">${icon('mail')}Correo</a>
+      <a class="send-btn" href="sms:+${telIntl(n.telefono)}?body=${encodeURIComponent(texto)}">${icon('sms')}SMS</a>
+      ${Object.entries(n.entregas || {}).filter(([, v]) => v !== 'no configurado').map(([k, v]) => `<span class="deliv ${v === 'enviado' ? 'ok' : v === 'error' ? 'bad' : ''}">${ETIQUETA_CANAL[k] || k}: ${esc(v)}</span>`).join('')}
+    </div>`;
   }
 
   function vistaNotificaciones() {
     const ns = S.notificaciones;
     const pendientes = ns.filter((n) => !n.leida).length;
     const ordenes = new Set(ns.map((n) => n.orden_id).filter(Boolean)).size;
+    const activos = Object.entries(S.canales || {}).filter(([, on]) => on).map(([k]) => ETIQUETA_CANAL[k] || k);
     return `
       ${encabezado('COMUNICACIÓN CON EL CLIENTE', 'Notificaciones', 'Historial de avisos disparados cuando cambia el estado de una reparación.',
         `<span class="pill-tag">${icon('bell')}Alertas de estado</span>
          <button class="btn btn-light" data-act="leer-todas" ${pendientes ? '' : 'disabled'}>Marcar como leídas</button>`)}
       <div class="grid grid-3 mb">
-        ${stat('Total de notificaciones', ns.length, 'Historial de avisos del prototipo')}
+        ${stat('Total de notificaciones', ns.length, 'Historial de avisos del taller')}
         ${stat('Pendientes de lectura', pendientes, 'Marcas de lectura locales')}
         ${stat('Órdenes notificadas', ordenes, 'Órdenes con al menos un aviso')}
       </div>
       <div class="card card-pad">
-        <div class="card-head"><div><h3 class="card-title">Centro de notificaciones</h3><p class="card-sub">El prototipo registra el aviso en pantalla. No envía SMS reales.</p></div></div>
+        <div class="card-head">
+          <div><h3 class="card-title">Centro de notificaciones</h3><p class="card-sub">${activos.length
+            ? `Cada cambio de estado se envía solo al cliente por ${activos.join(', ')}. También puede reenviarlo con un toque.`
+            : 'Cada aviso queda aquí. Envíelo al cliente con un toque por WhatsApp, correo o SMS.'}</p></div>
+          <div class="right"><span class="pill-tag">${icon('send')}${activos.length ? 'Envío automático activo' : 'Envío con un toque'}</span></div>
+        </div>
         ${ns.map((n) => `
           <div class="notif ${n.leida ? 'read' : ''}">
             <div class="notif-ico">${icon(n.tipo === 'creada' || n.tipo === 'estado' ? 'bell' : 'check')}</div>
@@ -371,6 +397,7 @@
               <div class="notif-msg">${esc(n.mensaje)}</div>
               <div class="notif-meta"><b>Cliente:</b> ${esc(n.cliente)} · <b>Orden:</b> ${esc(n.orden)}</div>
               <div class="notif-date">${fecha(n.fecha)}</div>
+              ${n.cliente ? enlacesAviso(n) : ''}
             </div>
             <button class="notif-btn" data-leer="${n.id}" ${n.leida ? 'disabled' : ''}>${n.leida ? 'Leída' : 'Marcar leída'}</button>
           </div>`).join('') || '<div class="empty">Aún no hay notificaciones.</div>'}
@@ -383,7 +410,8 @@
     const faltan = al.reduce((a, r) => a + (r.stock_minimo - r.stock), 0);
     return `
       ${encabezado('INDICADORES DEL NEGOCIO', 'Reportes', 'Lectura rápida de inventario, órdenes y actividad de servicio.',
-        `<button class="btn btn-light" data-act="csv">${icon('download')}Exportar inventario CSV</button>`)}
+        `<button class="btn btn-light" data-act="csv">${icon('download')}Exportar inventario CSV</button>
+         <button class="btn btn-primary" data-act="pdf-reporte">${icon('pdf')}Reporte PDF</button>`)}
       <div class="grid grid-3 mb">
         ${stat('Valor estimado del inventario', money(S.repuestos.reduce((a, r) => a + r.stock * r.precio, 0)), 'Costo unitario por existencia')}
         ${stat('Órdenes registradas', S.ordenes.length, `${activas} aún activas`)}
@@ -397,6 +425,29 @@
         <div class="card card-pad">
           <div class="card-head"><div><h3 class="card-title">Inventario que requiere atención</h3><p class="card-sub">Repuestos por debajo del mínimo definido</p></div></div>
           ${al.map((r) => filaAlerta(r).replace(`Mínimo ${r.stock_minimo} unidades`, `mínimo ${r.stock_minimo}`)).join('') || '<div class="empty">Todo el inventario está sobre el mínimo.</div>'}
+        </div>
+      </div>
+      ${seccionMes()}`;
+  }
+
+  function seccionMes() {
+    const d = datosMes(S.filtros.mes);
+    return `
+      <div class="card card-pad" style="margin-top:16px">
+        <div class="card-head">
+          <div><h3 class="card-title">Ganancias e inversión del mes</h3><p class="card-sub">Ingresos por facturas de órdenes frente a lo invertido en compras de stock.</p></div>
+          <div class="right"><select class="select" id="rep-mes" style="min-width:150px">${d.meses.map((m) => `<option value="${m}" ${m === d.mes ? 'selected' : ''}>${nombreMes(m)}</option>`).join('')}</select></div>
+        </div>
+        <div class="grid grid-3 mb">
+          <div class="money-card"><span>Ingresos del mes</span><b>${money(d.ingresos)}</b><small>${plural(d.facturas.length, 'factura', 'facturas')} · servicios ${money(d.servicios)} · repuestos ${money(d.repuestos)}</small></div>
+          <div class="money-card"><span>Invertido en compras</span><b>${money(d.invertido)}</b><small>${plural(d.compras.length, 'compra', 'compras')} de stock</small></div>
+          <div class="money-card ${d.ganancia >= 0 ? 'pos' : 'neg'}"><span>Ganancia del mes</span><b>${money(d.ganancia)}</b><small>Ingresos menos compras</small></div>
+        </div>
+        <div class="grid grid-rep" style="grid-template-columns:1fr 1fr">
+          <div><div class="section-label">Facturas del mes</div>
+            ${d.facturas.map((o) => `<div class="alert-row"><div class="mov-tile mov-in">${icon('invoice')}</div><div><div class="row-title">${esc(o.numero_factura)} · ${esc(o.codigo)}</div><div class="row-sub">${esc(vehiculo(o.placa)?.cliente.nombre)} · ${fecha(o.fecha_factura)}</div></div><div class="row-qty t-green">${money(o.total)}</div></div>`).join('') || '<div class="empty">No hubo facturas este mes.</div>'}</div>
+          <div><div class="section-label">Compras del mes</div>
+            ${d.compras.map((c) => `<div class="alert-row"><div class="mov-tile mov-out">${icon('cart')}</div><div><div class="row-title">${esc(c.numero)} · ${esc(c.proveedor)}</div><div class="row-sub">${esc(c.items.map((i) => `${i.repuesto} × ${i.cantidad}`).join(', '))} · ${fecha(c.fecha, false)}</div></div><div class="row-qty t-red">${money(c.total)}</div></div>`).join('') || '<div class="empty">No hubo compras este mes.</div>'}</div>
         </div>
       </div>`;
   }
@@ -444,12 +495,12 @@
   }
 
   /* ───────────── Modales ───────────── */
-  function modal({ titulo, sub = '', cuerpo, pie = '', grande = false, onMount }) {
+  function modal({ titulo, sub = '', cuerpo, pie = '', grande = false, xl = false, onMount }) {
     cerrarModal();
     const back = document.createElement('div');
     back.className = 'modal-back';
     back.id = 'modal';
-    back.innerHTML = `<div class="modal ${grande ? 'lg' : ''}" role="dialog" aria-modal="true">
+    back.innerHTML = `<div class="modal ${grande ? 'lg' : ''} ${xl ? 'xl' : ''}" role="dialog" aria-modal="true">
       <div class="modal-head"><div><h3>${titulo}</h3>${sub ? `<p>${sub}</p>` : ''}</div><button class="modal-close" data-close aria-label="Cerrar">${icon('x', 12)}</button></div>
       <div class="modal-body">${cuerpo}</div>
       ${pie ? `<div class="modal-foot">${pie}</div>` : ''}</div>`;
@@ -504,35 +555,76 @@
 
   function modalNuevaOrden(placaInicial = '') {
     const vs = vehiculos();
-    if (!vs.length) { toast('Registre primero un cliente con su vehículo.', 'err'); return; }
-    const opciones = S.repuestos.map((r) => `<option value="${r.id}" ${r.stock ? '' : 'disabled'}>${esc(r.nombre)} (${r.stock} uds.)</option>`).join('');
+    const opciones = S.repuestos.map((r) => `<option value="${r.id}" ${r.stock ? '' : 'disabled'}>${esc(r.nombre)} (${r.stock} uds. · ${money(r.precio_venta)})</option>`).join('');
     const linea = () => `<div class="parts-line"><select class="select" name="rep"><option value="">Seleccione un repuesto…</option>${opciones}</select>
       <input class="select" style="min-width:0" type="number" min="1" value="1" name="cant"><button type="button" class="act" data-quitar title="Quitar">${icon('x', 10)}</button></div>`;
+    const lineaSrv = () => `<div class="parts-line srv-line"><input class="select" name="sdesc" placeholder="Ej.: Mano de obra cambio de pastillas">
+      <input class="select" style="min-width:0" type="number" min="0" step="1000" name="sval" placeholder="Valor"><button type="button" class="act" data-quitar title="Quitar">${icon('x', 10)}</button></div>`;
+    let modo = placaInicial ? 'registrado' : 'nuevo';
     const m = modal({
-      titulo: 'Nueva orden de servicio', sub: 'La orden queda vinculada a la placa del vehículo y notifica al cliente.', grande: true,
+      titulo: 'Nueva orden de servicio', sub: 'Llega el carro, se registra todo de una vez y se notifica al cliente.', grande: true,
       cuerpo: `<form id="f-orden" class="form-grid">
-        <div class="field"><label>Vehículo (placa) *</label><select name="placa" required>
-          <option value="">Seleccione la placa…</option>
+        <div class="full"><div class="seg" id="seg-cli">
+          <button type="button" data-modo="nuevo" class="${modo === 'nuevo' ? 'on' : ''}">${icon('plus')}Cliente nuevo</button>
+          <button type="button" data-modo="registrado" class="${modo === 'registrado' ? 'on' : ''}" ${vs.length ? '' : 'disabled'}>${icon('user')}Cliente ya registrado</button></div></div>
+        <div class="form-grid full" id="cli-nuevo" style="gap:inherit" ${modo === 'nuevo' ? '' : 'hidden'}>
+          <div class="field"><label>Nombre del cliente *</label><input name="c_nombre" placeholder="Ej.: Laura Méndez"></div>
+          <div class="field"><label>Documento *</label><input name="c_documento" inputmode="numeric" placeholder="Ej.: 1090456123"></div>
+          <div class="field"><label>Teléfono móvil *</label><input name="c_telefono" inputmode="tel" placeholder="300 555 0184"><div class="hint">10 dígitos: WhatsApp y SMS de avisos.</div></div>
+          <div class="field"><label>Correo *</label><input name="c_correo" type="email" placeholder="cliente@email.com"></div>
+          <div class="field"><label>Placa *</label><input name="c_placa" placeholder="ABC-123" style="text-transform:uppercase"></div>
+          <div class="field"><label>Marca *</label><input name="c_marca" placeholder="Ej.: Chevrolet"></div>
+          <div class="field"><label>Modelo *</label><input name="c_modelo" placeholder="Ej.: Spark GT"></div>
+          <div class="field"><label>Año *</label><input name="c_anio" type="number" min="1950" max="2030" placeholder="2020"></div>
+        </div>
+        <div class="field full" id="cli-reg" ${modo === 'registrado' ? '' : 'hidden'}><label>Vehículo (placa) *</label><select name="placa">
+          <option value="">Seleccione la placa o el cliente…</option>
           ${vs.map((v) => `<option value="${esc(v.placa)}" ${v.placa === placaInicial ? 'selected' : ''}>${esc(v.placa)} · ${esc(`${v.marca} ${v.modelo}`)} · ${esc(v.cliente.nombre)}</option>`).join('')}
-        </select></div>
+        </select><div class="cli-card" id="cli-card"></div></div>
         <div class="field"><label>Estado inicial</label><select name="estado"><option>En Diagnóstico</option><option>En Reparación</option></select></div>
+        <div class="field"></div>
         <div class="field full"><label>Diagnóstico inicial *</label><textarea name="diagnostico" required placeholder="Ej.: Ruido al frenar; revisar pastillas"></textarea></div>
         <div class="field full"><label>Tareas a realizar</label><input name="tareas" placeholder="Ej.: Cambio de pastillas y rectificación de discos"></div>
+        <div class="full"><div class="section-label">Mano de obra y servicios</div><p class="card-sub" style="margin:4px 0 10px">Lo que se le cobra al cliente por el trabajo. Sale en la cotización y en la factura.</p>
+          <div id="lineas-srv"></div><button type="button" class="btn btn-soft btn-sm" data-agregar-srv>${icon('plus')}Agregar servicio</button></div>
         <div class="full"><div class="section-label">Repuestos requeridos</div><p class="card-sub" style="margin:4px 0 10px">Se descuentan del inventario al guardar. Si no hay stock suficiente, la orden no se guarda.</p>
           <div id="lineas"></div><button type="button" class="btn btn-soft btn-sm" data-agregar>${icon('plus')}Agregar repuesto</button></div>
       </form>`,
       pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-orden" type="submit">${icon('check')}Crear orden</button>`,
     });
-    const lineas = $('#lineas', m);
+    const lineas = $('#lineas', m), lineasSrv = $('#lineas-srv', m);
+    const tarjeta = () => {
+      const v = vehiculo($('[name=placa]', m).value);
+      const n = v ? S.ordenes.filter((o) => o.placa === v.placa).length : 0;
+      $('#cli-card', m).innerHTML = v ? `<span class="initials">${iniciales(v.cliente.nombre)}</span><div><b>${esc(v.cliente.nombre)}</b><span>${esc(v.cliente.telefono)} · ${esc(v.cliente.correo)} · ${plural(n, 'orden previa', 'órdenes previas')}</span></div>` : '';
+    };
+    tarjeta();
+    $('[name=placa]', m).onchange = tarjeta;
+    lineasSrv.insertAdjacentHTML('beforeend', lineaSrv());
     $('[data-agregar]', m).onclick = () => lineas.insertAdjacentHTML('beforeend', linea());
-    lineas.addEventListener('click', (e) => { if (e.target.closest('[data-quitar]')) e.target.closest('.parts-line').remove(); });
+    $('[data-agregar-srv]', m).onclick = () => lineasSrv.insertAdjacentHTML('beforeend', lineaSrv());
+    m.addEventListener('click', (e) => { if (e.target.closest('[data-quitar]')) e.target.closest('.parts-line').remove(); });
+    $('#seg-cli', m).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-modo]'); if (!b || b.disabled) return;
+      modo = b.dataset.modo;
+      $$('#seg-cli button', m).forEach((x) => x.classList.toggle('on', x === b));
+      $('#cli-nuevo', m).hidden = modo !== 'nuevo'; $('#cli-reg', m).hidden = modo !== 'registrado';
+    });
     $('#f-orden', m).onsubmit = async (e) => {
       e.preventDefault();
       const d = datosForm(e.target);
-      d.repuestos = $$('.parts-line', lineas).map((l) => ({ repuesto_id: Number($('[name=rep]', l).value), cantidad: Number($('[name=cant]', l).value) })).filter((x) => x.repuesto_id);
+      const body = { estado: d.estado, diagnostico: d.diagnostico, tareas: d.tareas };
+      if (modo === 'nuevo') {
+        body.cliente_nuevo = { nombre: d.c_nombre, documento: d.c_documento, telefono: d.c_telefono, correo: d.c_correo, placa: d.c_placa, marca: d.c_marca, modelo: d.c_modelo, anio: d.c_anio };
+      } else {
+        if (!d.placa) { formError(e.target, 'Seleccione el vehículo del cliente.'); return; }
+        body.placa = d.placa;
+      }
+      body.repuestos = $$('.parts-line:not(.srv-line)', lineas).map((l) => ({ repuesto_id: Number($('[name=rep]', l).value), cantidad: Number($('[name=cant]', l).value) })).filter((x) => x.repuesto_id);
+      body.servicios = $$('.srv-line', lineasSrv).map((l) => ({ descripcion: $('[name=sdesc]', l).value.trim(), valor: Number($('[name=sval]', l).value) || 0 })).filter((x) => x.descripcion);
       try {
-        const o = await Api.post('/ordenes', d);
-        cerrarModal(); toast(`Orden ${o.codigo} creada y cliente notificado.`); await refrescar();
+        const o = await Api.post('/ordenes', body);
+        cerrarModal(); toast(`Orden ${o.codigo} creada y cliente notificado.`); await refrescar(); modalOrden(o.id);
       } catch (err) { formError(e.target, err.message); }
     };
   }
@@ -543,9 +635,10 @@
     const v = vehiculo(o.placa);
     const idx = ESTADOS.indexOf(o.estado);
     const activa = ACTIVOS.includes(o.estado);
-    const total = o.detalles.reduce((a, d) => a + d.subtotal, 0);
+    const facturada = !!o.numero_factura;
     const m = modal({
-      titulo: `Orden ${esc(o.codigo)}`, sub: `${esc(v ? `${v.marca} ${v.modelo} ${v.anio}` : '')} · placa ${esc(o.placa)} · ingresó el ${fecha(o.fecha_ingreso, false)}`, grande: true,
+      titulo: `Orden ${esc(o.codigo)}${facturada ? ` <span class="badge b-green" style="vertical-align:3px">Facturada ${esc(o.numero_factura)}</span>` : ''}`,
+      sub: `${esc(v ? `${v.marca} ${v.modelo} ${v.anio}` : '')} · placa ${esc(o.placa)} · ingresó el ${fecha(o.fecha_ingreso, false)}`, grande: true,
       cuerpo: `
         <div class="section-label">Estado de la orden</div>
         <div class="steps">${ESTADOS.map((e, i) => `<button class="step ${i < idx ? 'done' : i === idx ? 'current' : 'next'}" ${i === idx ? 'disabled' : ''} data-estado="${e}">${i < idx ? icon('check', 10) : ''}${e}</button>`).join('')}</div>
@@ -555,23 +648,58 @@
           <div style="grid-column:1/-1"><span>Diagnóstico</span><b>${esc(o.diagnostico)}</b></div>
           ${o.tareas ? `<div style="grid-column:1/-1"><span>Tareas</span><b>${esc(o.tareas)}</b></div>` : ''}
         </div>
-        <div class="section-label">Repuestos consumidos</div>
+        <div class="section-label">Mano de obra y servicios</div>
+        <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Servicio</th><th>Valor</th><th>Fecha</th></tr></thead><tbody>
+          ${o.servicios.map((x) => `<tr><td class="td-strong">${esc(x.descripcion)}</td><td>${money(x.valor)}</td><td>${fecha(x.fecha)}</td></tr>`).join('')
+            || '<tr><td colspan="3"><div class="empty" style="padding:12px 0">Sin servicios registrados.</div></td></tr>'}
+        </tbody></table>
+        ${facturada ? '' : `<form id="f-srv" class="parts-line" style="grid-template-columns:1fr 110px auto">
+          <input class="select" name="descripcion" required placeholder="Agregar servicio o mano de obra…">
+          <input class="select" style="min-width:0" type="number" min="0" step="1000" name="valor" required placeholder="Valor">
+          <button class="btn btn-soft" style="height:34px" type="submit">${icon('plus')}Agregar</button></form>`}
+        <div class="section-label" style="margin-top:14px">Repuestos consumidos</div>
         <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Subtotal</th><th>Fecha</th></tr></thead><tbody>
           ${o.detalles.map((d) => `<tr><td class="td-strong">${esc(repuesto(d.repuesto_id)?.nombre)}</td><td>${d.cantidad}</td><td>${money(d.subtotal)}</td><td>${fecha(d.fecha)}</td></tr>`).join('')
             || '<tr><td colspan="4"><div class="empty" style="padding:12px 0">Sin repuestos asignados.</div></td></tr>'}
-          ${o.detalles.length ? `<tr><td colspan="2" class="td-strong">Total repuestos</td><td class="td-strong">${money(total)}</td><td></td></tr>` : ''}
         </tbody></table>
-        ${activa ? `<form id="f-rep" class="parts-line" style="grid-template-columns:1fr 74px auto">
+        ${activa && !facturada ? `<form id="f-rep" class="parts-line" style="grid-template-columns:1fr 74px auto">
           <select class="select" name="repuesto_id" required><option value="">Asignar repuesto del inventario…</option>
-            ${S.repuestos.map((r) => `<option value="${r.id}" ${r.stock ? '' : 'disabled'}>${esc(r.nombre)} (${r.stock} uds.)</option>`).join('')}</select>
+            ${S.repuestos.map((r) => `<option value="${r.id}" ${r.stock ? '' : 'disabled'}>${esc(r.nombre)} (${r.stock} uds. · ${money(r.precio_venta)})</option>`).join('')}</select>
           <input class="select" style="min-width:0" type="number" min="1" value="1" name="cantidad">
-          <button class="btn btn-soft" style="height:34px" type="submit">${icon('plus')}Asignar</button></form>` : ''}`,
+          <button class="btn btn-soft" style="height:34px" type="submit">${icon('plus')}Asignar</button></form>` : ''}
+        <div class="order-totals">
+          <div><span>Servicios</span><b>${money(o.total_servicios)}</b></div>
+          <div><span>Repuestos</span><b>${money(o.total_repuestos)}</b></div>
+          <div class="grand"><span>Total</span><b>${money(o.total)}</b></div>
+        </div>
+        <div class="doc-actions">
+          <button class="btn btn-light btn-sm" id="b-cot">${icon('pdf')}Cotización PDF</button>
+          ${facturada ? `<button class="btn btn-light btn-sm" id="b-fac">${icon('invoice')}Factura ${esc(o.numero_factura)} PDF</button>`
+                      : `<button class="btn btn-light btn-sm" id="b-facturar">${icon('invoice')}Generar factura</button>`}
+        </div>`,
       pie: `<button class="btn btn-light" data-close>Cerrar</button>${o.estado !== 'Entregado' ? `<button class="btn btn-primary" data-estado="${ESTADOS[idx + 1]}">Pasar a ${ESTADOS[idx + 1]} →</button>` : ''}`,
     });
     m.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-estado]');
       if (b && !b.disabled) await cambiarEstado(o, b.dataset.estado, () => modalOrden(id));
     });
+    $('#b-cot', m).onclick = () => pdfCotizacion(o);
+    if ($('#b-fac', m)) $('#b-fac', m).onclick = () => pdfFactura(o);
+    if ($('#b-facturar', m)) $('#b-facturar', m).onclick = async () => {
+      if (!o.total) { toast('Agregue servicios o repuestos antes de facturar.', 'err'); return; }
+      if (!(await confirmar('Generar factura', `Se generará la factura de la orden ${o.codigo} por ${money(o.total)}. Después ya no se podrán agregar servicios ni repuestos.`, 'Generar factura'))) { modalOrden(id); return; }
+      try {
+        await Api.post(`/ordenes/${o.id}/factura`);
+        await refrescar(); pdfFactura(S.ordenes.find((x) => x.id === id));
+      } catch (err) { toast(err.message, 'err'); }
+    };
+    const fs = $('#f-srv', m);
+    if (fs) fs.onsubmit = async (e) => {
+      e.preventDefault();
+      const d = datosForm(fs);
+      try { await Api.post(`/ordenes/${o.id}/servicios`, { descripcion: d.descripcion, valor: Number(d.valor) }); toast('Servicio agregado a la orden.'); await refrescar(); modalOrden(id); }
+      catch (err) { formError(m.querySelector('.modal-body'), err.message); }
+    };
     const f = $('#f-rep', m);
     if (f) f.onsubmit = async (e) => {
       e.preventDefault();
@@ -614,16 +742,20 @@
         <div class="field"><label>Color</label><input name="color" placeholder="Ej.: Rojo"></div>
         <div class="full"><div class="section-label">Autorización del diagnóstico (firma digital)</div><p class="card-sub" style="margin:4px 0 8px">Opcional: puede capturarse después desde la ficha del cliente.</p><div id="pad"></div></div>
       </form>`,
-      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-cli" type="submit">${icon('check')}Guardar cliente</button>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button>
+        <button class="btn btn-soft" form="f-cli" type="submit" data-luego="orden">${icon('wrench')}Guardar y crear orden</button>
+        <button class="btn btn-primary" form="f-cli" type="submit">${icon('check')}Guardar cliente</button>`,
       onMount: (el) => { pad = firmaPad($('#pad', el)); },
     });
     $('#f-cli', m).onsubmit = async (e) => {
       e.preventDefault();
+      const conOrden = e.submitter?.dataset.luego === 'orden';
       const d = datosForm(e.target);
       d.firma = pad.dataUrl();
       try {
         const c = await Api.post('/clientes', d);
         cerrarModal(); toast(`Cliente registrado con el código #${c.id}.`); await refrescar();
+        if (conOrden) modalNuevaOrden(c.vehiculos[0]?.placa || '');
       } catch (err) { formError(e.target, err.message); }
     };
   }
@@ -647,9 +779,9 @@
           ? `<div class="sig-img"><img src="${esc(c.firma)}" alt="Firma del cliente"></div><div class="td-sub" style="font-size:9px">Firma capturada el ${fecha(c.firma_fecha)}</div>`
           : '<div id="pad"></div>'}</div>
         <div class="section-label">Servicios</div>
-        <table class="tbl" style="margin-top:8px"><thead><tr><th>Orden</th><th>Fecha</th><th>Diagnóstico</th><th>Estado</th><th></th></tr></thead><tbody>
-          ${ords.map((o) => `<tr><td class="td-strong">${esc(o.codigo)}</td><td>${esc(o.fecha_ingreso)}</td><td>${esc(o.diagnostico)}</td><td>${badgeEstado(o.estado)}</td><td><button class="link" data-orden="${o.id}">Ver →</button></td></tr>`).join('')
-            || '<tr><td colspan="5"><div class="empty" style="padding:12px 0">Sin servicios registrados.</div></td></tr>'}
+        <table class="tbl" style="margin-top:8px"><thead><tr><th>Orden</th><th>Fecha</th><th>Diagnóstico</th><th>Total</th><th>Estado</th><th></th></tr></thead><tbody>
+          ${ords.map((o) => `<tr><td class="td-strong">${esc(o.codigo)}</td><td>${esc(o.fecha_ingreso)}</td><td>${esc(o.diagnostico)}</td><td>${money(o.total)}</td><td>${badgeEstado(o.estado)}</td><td><button class="link" data-orden="${o.id}">Ver →</button></td></tr>`).join('')
+            || '<tr><td colspan="6"><div class="empty" style="padding:12px 0">Sin servicios registrados.</div></td></tr>'}
         </tbody></table>`,
       pie: `<button class="btn btn-light" data-close>Cerrar</button>
         <button class="btn btn-soft" data-nueva-orden-placa="${esc(c.vehiculos[0]?.placa || '')}">${icon('plus')}Nueva orden</button>
@@ -673,7 +805,8 @@
       <div class="field"><label>Ubicación *</label><input name="ubicacion" required value="${esc(r.ubicacion)}" placeholder="Ej.: Estante A1"></div>
       ${r.id ? '' : '<div class="field"><label>Existencias iniciales *</label><input name="stock" type="number" min="0" required value="0"></div>'}
       <div class="field"><label>Stock mínimo *</label><input name="stock_minimo" type="number" min="0" required value="${esc(r.stock_minimo ?? 1)}"></div>
-      <div class="field"><label>Costo unitario (COP) *</label><input name="precio" type="number" min="0" step="100" required value="${esc(r.precio ?? '')}"></div>
+      <div class="field"><label>Costo unitario (COP) *</label><input name="precio" type="number" min="0" step="100" required value="${esc(r.precio ?? '')}"><div class="hint">Lo que le cuesta al taller.</div></div>
+      <div class="field"><label>Precio de venta al cliente (COP)</label><input name="precio_venta" type="number" min="0" step="100" value="${esc(r.precio_venta ?? '')}" placeholder="Si lo deja vacío: costo + 40 %"><div class="hint">Lo que se cobra en la cotización y la factura.</div></div>
     </form>`;
   }
 
@@ -737,10 +870,10 @@
     modal({ titulo: 'Guía rápida de AutoGestión', sub: 'Los pasos básicos para registrar repuestos y gestionar una reparación.', grande: true,
       cuerpo: `<div class="guide-steps">
         <div class="guide-step"><div><b>Registra al cliente y su vehículo</b><p>En <i>Clientes y vehículos</i> usa “Registrar cliente y vehículo”. Captura documento, teléfono, placa y la firma de autorización del diagnóstico.</p></div></div>
-        <div class="guide-step"><div><b>Crea la orden de servicio</b><p>Con “Nueva orden” selecciona la placa, escribe el diagnóstico y las tareas. La orden inicia <i>En Diagnóstico</i> y el cliente recibe un aviso.</p></div></div>
+        <div class="guide-step"><div><b>Crea la orden de servicio</b><p>Con “Nueva orden” registra al cliente nuevo ahí mismo o elige uno ya registrado, escribe el diagnóstico, la mano de obra y los repuestos. La orden inicia <i>En Diagnóstico</i> y el cliente recibe un aviso.</p></div></div>
         <div class="guide-step"><div><b>Asigna los repuestos</b><p>Desde “Gestionar” agrega los repuestos usados: el inventario se descuenta solo. Si no hay stock suficiente, el sistema lo bloquea.</p></div></div>
         <div class="guide-step"><div><b>Actualiza el estado</b><p>Diagnóstico → Reparación → Listo para Entrega → Entregado. Cada cambio notifica al cliente. En patio usa el <i>Flujo rápido</i> (máximo 3 toques).</p></div></div>
-        <div class="guide-step"><div><b>Controla el inventario</b><p>En <i>Inventario</i> registra entradas, revisa las alertas de stock mínimo y exporta el catálogo a CSV. <i>Reportes</i> resume órdenes y existencias.</p></div></div>
+        <div class="guide-step"><div><b>Controla el inventario y las compras</b><p>En <i>Inventario</i> revisa las alertas de stock mínimo y descarga el reporte en PDF. En <i>Compras de stock</i> registra lo que compra el taller y a qué proveedor. <i>Reportes</i> muestra cuánto se ganó y cuánto se invirtió en el mes.</p></div></div>
       </div>`,
       pie: '<button class="btn btn-primary" data-close>Entendido</button>' });
   }
@@ -772,6 +905,399 @@
     });
   }
 
+  /* ───────────── Documentos PDF (inventario, cotización, factura, compra, reporte) ───────────── */
+  const TALLER = { nombre: 'AutoGestión', lema: 'Taller automotriz · Control de servicio' };
+  const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const nombreMes = (m) => { const [y, mm] = m.split('-'); const n = MESES_LARGOS[Number(mm) - 1]; return `${n[0].toUpperCase()}${n.slice(1)} ${y}`; };
+  const hoyTxt = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+
+  function docBase({ tipo, numero, fechaDoc, partes = '', cuerpo, nota = '' }) {
+    return `<div class="doc">
+      <div class="doc-head">
+        <img src="img/logo-autogestion.jpg" alt="AutoGestión">
+        <div class="doc-id"><div class="doc-type">${tipo}</div>${numero ? `<div class="doc-num">${esc(numero)}</div>` : ''}<div class="doc-date">${fecha(fechaDoc)}</div></div>
+      </div>
+      <div class="doc-band"><span></span></div>
+      ${partes}
+      ${cuerpo}
+      ${nota ? `<div class="doc-note">${nota}</div>` : ''}
+      <div class="doc-foot">${TALLER.nombre} · ${TALLER.lema} · Documento generado el ${fecha(hoyTxt())}</div>
+    </div>`;
+  }
+  const docParte = (titulo, filas) => `<div class="doc-party"><div class="doc-label">${titulo}</div>${filas.filter((f) => f[1]).map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
+  const docTotales = (filas) => `<div class="doc-totals">${filas.map(([k, v, fuerte]) => `<div class="${fuerte ? 'grand' : ''}"><span>${k}</span><b>${money(v)}</b></div>`).join('')}</div>`;
+
+  function vistaDocumento(titulo, archivo, html) {
+    const m = modal({
+      titulo, sub: 'Vista previa del documento. Descárguelo en PDF o imprímalo.', xl: true,
+      cuerpo: `<div class="doc-preview"><div id="doc-zona">${html}</div></div>`,
+      pie: `<button class="btn btn-light" data-close>Cerrar</button>
+        <button class="btn btn-soft" id="doc-print">${icon('printer')}Imprimir</button>
+        <button class="btn btn-primary" id="doc-pdf">${icon('download')}Descargar PDF</button>`,
+    });
+    $('#doc-pdf', m).onclick = async (e) => {
+      if (!window.html2pdf) { toast('El generador de PDF aún está cargando. Intente de nuevo.', 'err'); return; }
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        await window.html2pdf().set({
+          margin: [8, 8, 10, 8], filename: archivo, image: { type: 'jpeg', quality: 0.97 },
+          html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+          jsPDF: { unit: 'mm', format: 'letter', orientation: 'portrait' },
+          pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.doc-totals', '.doc-kpis', '.doc-party', '.doc-sign'] },
+        }).from($('#doc-zona .doc', m)).save();
+        toast(`PDF descargado: ${archivo}`);
+      } catch (err) { toast('No se pudo generar el PDF.', 'err'); }
+      finally { b.disabled = false; }
+    };
+    $('#doc-print', m).onclick = () => {
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+      document.body.appendChild(f);
+      const base = location.href.replace(/[#?].*$/, '').replace(/[^/]*$/, '');
+      f.contentDocument.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><base href="${base}"><title>${esc(archivo)}</title>
+        <link rel="stylesheet" href="css/styles.css"><style>@page{size:letter;margin:10mm}body{background:#fff}.doc{box-shadow:none;margin:0 auto}</style></head>
+        <body>${$('#doc-zona', m).innerHTML}</body></html>`);
+      f.contentDocument.close();
+      const imprimir = () => { f.contentWindow.focus(); f.contentWindow.print(); setTimeout(() => f.remove(), 1500); };
+      const img = f.contentDocument.querySelector('img');
+      setTimeout(() => (img && !img.complete ? img.addEventListener('load', imprimir, { once: true }) : imprimir()), 400);
+    };
+  }
+
+  function pdfInventario() {
+    const al = bajos();
+    const valor = S.repuestos.reduce((a, r) => a + r.stock * r.precio, 0);
+    const valorVenta = S.repuestos.reduce((a, r) => a + r.stock * r.precio_venta, 0);
+    const cuerpo = `
+      <div class="doc-kpis">
+        <div><span>Referencias</span><b>${S.repuestos.length}</b></div>
+        <div><span>Unidades</span><b>${S.repuestos.reduce((a, r) => a + r.stock, 0)}</b></div>
+        <div><span>Bajo mínimo</span><b class="${al.length ? 't-red' : ''}">${al.length}</b></div>
+        <div><span>Valor a costo</span><b>${money(valor)}</b></div>
+      </div>
+      <h4 class="doc-h">Catálogo de repuestos</h4>
+      <table class="doc-tbl"><thead><tr><th>Código</th><th>Repuesto</th><th>Categoría</th><th>Ubicación</th><th class="n">Exist.</th><th class="n">Mín.</th><th class="n">Costo</th><th class="n">Venta</th><th>Estado</th></tr></thead>
+      <tbody>${S.repuestos.map((r) => `<tr><td>${esc(r.codigo)}</td><td><b>${esc(r.nombre)}</b></td><td>${esc(r.categoria)}</td><td>${esc(r.ubicacion)}</td>
+        <td class="n ${r.stock < r.stock_minimo ? 't-red' : ''}"><b>${r.stock}</b></td><td class="n">${r.stock_minimo}</td><td class="n">${money(r.precio)}</td><td class="n">${money(r.precio_venta)}</td>
+        <td>${r.stock < r.stock_minimo ? '<span class="doc-chip red">Stock bajo</span>' : '<span class="doc-chip green">Disponible</span>'}</td></tr>`).join('')}</tbody></table>
+      ${docTotales([['Valor del inventario a costo', valor], ['Valor a precio de venta', valorVenta], ['Margen potencial', valorVenta - valor, true]])}
+      ${al.length ? `<h4 class="doc-h">Repuestos por comprar</h4>
+        <table class="doc-tbl"><thead><tr><th>Código</th><th>Repuesto</th><th class="n">Existencias</th><th class="n">Mínimo</th><th class="n">Faltan</th></tr></thead>
+        <tbody>${al.map((r) => `<tr><td>${esc(r.codigo)}</td><td><b>${esc(r.nombre)}</b></td><td class="n t-red">${r.stock}</td><td class="n">${r.stock_minimo}</td><td class="n"><b>${r.stock_minimo - r.stock}</b></td></tr>`).join('')}</tbody></table>` : ''}`;
+    vistaDocumento('Reporte de inventario', `inventario_${hoyTxt().slice(0, 10)}.pdf`,
+      docBase({ tipo: 'Reporte de inventario', fechaDoc: hoyTxt(), cuerpo }));
+  }
+
+  function docOrden(o, tipo) {
+    const v = vehiculo(o.placa) || {};
+    const c = v.cliente || {};
+    const factura = tipo === 'factura';
+    const partes = `<div class="doc-parties">
+      ${docParte('Cliente', [['Nombre', c.nombre], ['Documento', c.documento], ['Teléfono', c.telefono], ['Correo', c.correo]])}
+      ${docParte('Vehículo', [['Placa', o.placa], ['Vehículo', `${v.marca || ''} ${v.modelo || ''} ${v.anio || ''}`.trim()], ['Color', v.color], ['Orden de servicio', `${o.codigo} · ingresó el ${fecha(o.fecha_ingreso, false)}`]])}
+    </div>`;
+    const filas = [
+      ...o.servicios.map((x) => [x.descripcion, 'Servicio', 1, x.valor, x.valor]),
+      ...o.detalles.map((d) => { const r = repuesto(d.repuesto_id) || {}; return [`${r.nombre || 'Repuesto'} (${r.codigo || ''})`, 'Repuesto', d.cantidad, Math.round(d.subtotal / d.cantidad), d.subtotal]; }),
+    ];
+    const cuerpo = `
+      <div class="doc-box"><div class="doc-label">Diagnóstico</div><p>${esc(o.diagnostico)}</p>${o.tareas ? `<div class="doc-label" style="margin-top:8px">Trabajo a realizar</div><p>${esc(o.tareas)}</p>` : ''}</div>
+      <table class="doc-tbl"><thead><tr><th>Descripción</th><th>Tipo</th><th class="n">Cant.</th><th class="n">Valor unitario</th><th class="n">Valor total</th></tr></thead>
+      <tbody>${filas.map((f) => `<tr><td><b>${esc(f[0])}</b></td><td>${f[1]}</td><td class="n">${f[2]}</td><td class="n">${money(f[3])}</td><td class="n">${money(f[4])}</td></tr>`).join('')
+        || '<tr><td colspan="5" style="text-align:center;color:#7b8798">Aún no hay servicios ni repuestos en esta orden.</td></tr>'}</tbody></table>
+      ${docTotales([['Mano de obra y servicios', o.total_servicios], ['Repuestos', o.total_repuestos], [factura ? 'Total a pagar' : 'Total estimado', o.total, true]])}
+      <div class="doc-sign"><div><span></span>Firma del taller</div><div>${!factura && c.firma ? `<img src="${esc(c.firma)}" alt="">` : ''}<span></span>${factura ? 'Recibido por el cliente' : 'Aprobación del cliente'}</div></div>`;
+    const nota = factura
+      ? `Estado de la orden: <b>${esc(o.estado)}</b>. Gracias por confiar en ${TALLER.nombre}. Documento de control interno del taller.`
+      : 'Esta cotización es un estimado del trabajo y los repuestos. Los valores pueden cambiar si durante la reparación se encuentran daños adicionales; cualquier cambio se consulta antes con el cliente. Válida por 15 días.';
+    return docBase({ tipo: factura ? 'Factura de venta' : 'Cotización', numero: factura ? o.numero_factura : `COT-${o.codigo.slice(3)}`,
+      fechaDoc: factura ? o.fecha_factura : hoyTxt(), partes, cuerpo, nota });
+  }
+  const pdfCotizacion = (o) => vistaDocumento(`Cotización · ${o.codigo}`, `cotizacion_${o.codigo}.pdf`, docOrden(o, 'cotizacion'));
+  const pdfFactura = (o) => vistaDocumento(`Factura ${o.numero_factura}`, `factura_${o.numero_factura}_${o.codigo}.pdf`, docOrden(o, 'factura'));
+
+  async function pdfCompra(id) {
+    let c;
+    try { c = await Api.get(`/compras/${id}`); } catch (e) { toast(e.message, 'err'); return; }
+    const partes = `<div class="doc-parties">
+      ${docParte('Proveedor', [['Nombre', c.proveedor], ['NIT', c.nit], ['Teléfono', c.telefono], ['Correo', c.correo], ['Dirección', c.direccion]])}
+      ${docParte('Comprado por', [['Taller', TALLER.nombre], ['Compra', c.numero], ['Fecha', fecha(c.fecha)], ['Notas', c.notas]])}
+    </div>`;
+    const cuerpo = `
+      <table class="doc-tbl"><thead><tr><th>Código</th><th>Producto</th><th class="n">Cant.</th><th class="n">Costo unitario</th><th class="n">Subtotal</th></tr></thead>
+      <tbody>${c.items.map((i) => `<tr><td>${esc(i.codigo)}</td><td><b>${esc(i.repuesto)}</b></td><td class="n">${i.cantidad}</td><td class="n">${money(i.costo_unitario)}</td><td class="n">${money(i.subtotal)}</td></tr>`).join('')}</tbody></table>
+      ${docTotales([['Total pagado al proveedor', c.total, true]])}`;
+    vistaDocumento(`Factura de compra ${c.numero}`, `compra_${c.numero}.pdf`,
+      docBase({ tipo: 'Factura de compra', numero: c.numero, fechaDoc: c.fecha, partes, cuerpo,
+        nota: 'Las unidades de esta compra ya se sumaron al inventario y el costo de cada repuesto quedó actualizado.' }));
+  }
+
+  /* Reporte del mes: ingresos por facturas y lo invertido en compras de stock. */
+  function datosMes(mes) {
+    const facturadas = S.ordenes.filter((o) => o.numero_factura);
+    const conMov = [...new Set([...facturadas.map((o) => o.fecha_factura.slice(0, 7)), ...S.compras.map((c) => c.fecha.slice(0, 7))])].sort().reverse();
+    const meses = [...new Set([hoyTxt().slice(0, 7), ...conMov, ...S.ordenes.map((o) => o.fecha_ingreso.slice(0, 7))])].sort().reverse();
+    mes = mes && meses.includes(mes) ? mes : (conMov[0] || meses[0]);
+    const facturas = facturadas.filter((o) => o.fecha_factura.slice(0, 7) === mes).sort((a, b) => a.fecha_factura.localeCompare(b.fecha_factura));
+    const compras = S.compras.filter((c) => c.fecha.slice(0, 7) === mes).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const ingresos = facturas.reduce((a, o) => a + o.total, 0);
+    const invertido = compras.reduce((a, c) => a + c.total, 0);
+    return { mes, meses, facturas, compras, ingresos, invertido, ganancia: ingresos - invertido,
+      repuestos: facturas.reduce((a, o) => a + o.total_repuestos, 0), servicios: facturas.reduce((a, o) => a + o.total_servicios, 0),
+      ordenesMes: S.ordenes.filter((o) => o.fecha_ingreso.slice(0, 7) === mes).length };
+  }
+
+  function pdfReporte() {
+    const d = datosMes(S.filtros.mes);
+    const al = bajos();
+    const cuerpo = `
+      <h4 class="doc-h" style="margin-top:0">Resultados de ${nombreMes(d.mes).toLowerCase()}</h4>
+      <div class="doc-kpis">
+        <div><span>Ingresos (facturado)</span><b>${money(d.ingresos)}</b></div>
+        <div><span>Invertido en compras</span><b>${money(d.invertido)}</b></div>
+        <div class="${d.ganancia >= 0 ? 'ok' : 'bad'}"><span>Ganancia del mes</span><b>${money(d.ganancia)}</b></div>
+        <div><span>Órdenes recibidas</span><b>${d.ordenesMes}</b></div>
+      </div>
+      ${docTotales([['Mano de obra y servicios', d.servicios], ['Repuestos vendidos', d.repuestos], ['Total ingresos', d.ingresos], ['Compras de stock', -d.invertido], ['Ganancia del mes', d.ganancia, true]])}
+      <h4 class="doc-h">Facturas del mes</h4>
+      <table class="doc-tbl"><thead><tr><th>Factura</th><th>Fecha</th><th>Orden</th><th>Cliente</th><th>Placa</th><th class="n">Total</th></tr></thead>
+      <tbody>${d.facturas.map((o) => `<tr><td><b>${esc(o.numero_factura)}</b></td><td>${fecha(o.fecha_factura, false)}</td><td>${esc(o.codigo)}</td><td>${esc(vehiculo(o.placa)?.cliente.nombre)}</td><td>${esc(o.placa)}</td><td class="n">${money(o.total)}</td></tr>`).join('')
+        || '<tr><td colspan="6" style="text-align:center;color:#7b8798">No hubo facturas este mes.</td></tr>'}</tbody></table>
+      <h4 class="doc-h">Compras de stock del mes</h4>
+      <table class="doc-tbl"><thead><tr><th>Compra</th><th>Fecha</th><th>Proveedor</th><th>Productos</th><th class="n">Total</th></tr></thead>
+      <tbody>${d.compras.map((c) => `<tr><td><b>${esc(c.numero)}</b></td><td>${fecha(c.fecha, false)}</td><td>${esc(c.proveedor)}</td><td>${esc(c.items.map((i) => `${i.repuesto} × ${i.cantidad}`).join(', '))}</td><td class="n">${money(c.total)}</td></tr>`).join('')
+        || '<tr><td colspan="5" style="text-align:center;color:#7b8798">No hubo compras este mes.</td></tr>'}</tbody></table>
+      <h4 class="doc-h">Estado actual del taller</h4>
+      <div class="doc-kpis">
+        ${ESTADOS.map((e) => `<div><span>${e}</span><b>${S.ordenes.filter((o) => o.estado === e).length}</b></div>`).join('')}
+      </div>
+      <div class="doc-kpis" style="margin-top:8px">
+        <div><span>Valor del inventario</span><b>${money(S.repuestos.reduce((a, r) => a + r.stock * r.precio, 0))}</b></div>
+        <div><span>Repuestos bajo mínimo</span><b class="${al.length ? 't-red' : ''}">${al.length}</b></div>
+        <div><span>Clientes registrados</span><b>${S.clientes.length}</b></div>
+        <div><span>Proveedores guardados</span><b>${S.proveedores.length}</b></div>
+      </div>`;
+    vistaDocumento(`Reporte de ${nombreMes(d.mes)}`, `reporte_${d.mes}.pdf`, docBase({ tipo: 'Reporte mensual', numero: nombreMes(d.mes), fechaDoc: hoyTxt(), cuerpo }));
+  }
+
+  /* ───────────── Citas y solicitudes de cotización (personal del taller) ───────────── */
+  function vistaCitas() {
+    const proximas = S.citas.filter((c) => c.estado === 'Pendiente' || c.estado === 'Confirmada');
+    const hoy = hoyTxt().slice(0, 10);
+    const pend = S.solicitudes.filter((s) => s.estado === 'Pendiente');
+    const lista = S.filtros.citasTodas ? S.citas : proximas;
+    return `
+      ${encabezado('AGENDA DEL TALLER', 'Citas y cotizaciones', 'Citas que agendan los clientes desde la página de inicio y cotizaciones que piden desde su cuenta.')}
+      <div class="grid grid-4 mb">
+        ${stat('Citas por atender', proximas.length, 'Pendientes y confirmadas', 'clock', 'blue')}
+        ${stat('Citas para hoy', proximas.filter((c) => c.fecha === hoy).length, fecha(hoy, false), 'car', 'green')}
+        ${stat('Cotizaciones por responder', pend.length, pend.length ? '<b class="t-red">El cliente espera respuesta</b>' : 'Todo respondido', 'pdf', 'orange')}
+        ${stat('Citas atendidas', S.citas.filter((c) => c.estado === 'Atendida').length, 'Convertidas en orden', 'check', 'red')}
+      </div>
+      <div class="card card-pad mb">
+        <div class="card-head">
+          <div><h3 class="card-title">Citas agendadas</h3><p class="card-sub">Cuando el carro llegue, use “Crear orden” y queda todo vinculado.</p></div>
+          <div class="right"><button class="pill-tag" data-act="citas-todas" style="cursor:pointer">${S.filtros.citasTodas ? 'Ver solo próximas' : 'Ver todas'}</button></div>
+        </div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>Fecha y hora</th><th>Cliente</th><th>Vehículo / Placa</th><th>Lo que necesita</th><th>Estado</th><th>Acciones</th></tr></thead>
+          <tbody>${lista.map((c) => `<tr>
+            <td><div class="td-strong">${fecha(c.fecha, false)}</div><div class="td-sub">${esc(c.hora)}${c.fecha === hoy ? ' · <b class="t-green">Hoy</b>' : ''}</div></td>
+            <td><div>${esc(c.cliente)}</div><div class="td-sub">${esc(c.telefono)}</div></td>
+            <td><span class="td-strong">${esc(`${c.marca || ''} ${c.modelo || ''}`)}</span> <span class="plate">${esc(c.placa)}</span></td>
+            <td style="max-width:260px;white-space:normal">${esc(c.motivo)}</td>
+            <td><span class="badge ${BADGE_CITA[c.estado] || 'b-gray'}">${esc(c.estado)}</span>${c.orden ? `<div class="td-sub">Orden ${esc(c.orden)}</div>` : ''}</td>
+            <td><div class="act-group" style="gap:6px">${c.orden_id ? `<button class="btn btn-soft btn-sm" data-orden="${c.orden_id}">Ver orden →</button>` : c.estado === 'Cancelada' ? '' : `
+              <button class="btn btn-soft btn-sm" data-cita-orden="${c.id}">${icon('wrench')}Crear orden</button>
+              ${c.estado === 'Pendiente' ? `<button class="act plus" title="Confirmar cita" data-cita-estado="${c.id}" data-estado-cita="Confirmada">✓</button>` : ''}
+              <button class="act" title="Cancelar cita" data-cita-estado="${c.id}" data-estado-cita="Cancelada">${icon('x', 10)}</button>`}</div></td></tr>`).join('')
+            || '<tr><td colspan="6"><div class="empty">No hay citas por atender.</div></td></tr>'}
+          </tbody></table></div>
+      </div>
+      <div class="card card-pad">
+        <div class="card-head"><div><h3 class="card-title">Solicitudes de cotización</h3><p class="card-sub">Responda con el valor y el cliente lo ve en su cuenta y recibe el aviso.</p></div></div>
+        ${S.solicitudes.map((s) => `<div class="quote-item">
+          <div class="quote-top"><b>#${s.id} · ${esc(s.cliente)}</b>${s.placa ? ` <span class="plate">${esc(s.placa)}</span>` : ''} <span class="badge ${s.estado === 'Respondida' ? 'b-green' : 'b-orange'}">${esc(s.estado)}</span><span class="td-sub" style="margin-left:auto">${esc(s.telefono)} · ${fecha(s.creado)}</span></div>
+          <p>${esc(s.descripcion).replace(/\n/g, '<br>')}</p>
+          ${s.estimado ? `<div class="td-sub">Estimado de repuestos (precio de venta): ${money(s.estimado)}</div>` : ''}
+          ${s.estado === 'Respondida' ? `<div class="quote-answer"><b>Respondido · ${money(s.valor)}</b><p>${esc(s.respuesta)}</p></div>`
+            : `<form class="parts-line" data-responder="${s.id}" style="grid-template-columns:1fr 120px auto;margin-top:10px">
+                <input class="select" name="respuesta" required placeholder="Respuesta para el cliente: qué incluye, tiempo, etc.">
+                <input class="select" style="min-width:0" type="number" min="0" step="1000" name="valor" required placeholder="Valor" value="${s.estimado || ''}">
+                <button class="btn btn-primary" style="height:34px" type="submit">${icon('send')}Responder</button></form>`}
+        </div>`).join('') || '<div class="empty">Aún no hay solicitudes de cotización.</div>'}
+      </div>`;
+  }
+
+  function modalCitaOrden(id) {
+    const c = S.citas.find((x) => x.id === id);
+    const m = modal({ titulo: 'Crear orden desde la cita', sub: `${esc(c.cliente)} · ${esc(c.placa)} · cita del ${fecha(c.fecha, false)} ${esc(c.hora)}`,
+      cuerpo: `<form id="f-co" class="form-grid">
+        <div class="field full"><label>Diagnóstico inicial *</label><textarea name="diagnostico" required>${esc(c.motivo)}</textarea></div>
+        <div class="field full"><label>Tareas a realizar</label><input name="tareas" placeholder="Ej.: Revisión de suspensión delantera"></div></form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-co" type="submit">${icon('check')}Crear orden</button>` });
+    $('#f-co', m).onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const r = await Api.post(`/citas/${id}/orden`, datosForm(e.target));
+        cerrarModal(); toast(`Orden ${r.orden} creada y cliente notificado.`); await refrescar(); modalOrden(r.orden_id);
+      } catch (err) { formError(e.target, err.message); }
+    };
+  }
+
+  /* ───────────── Compras de stock ───────────── */
+  function vistaCompras() {
+    const mes = hoyTxt().slice(0, 7);
+    const total = S.compras.reduce((a, c) => a + c.total, 0);
+    const delMes = S.compras.filter((c) => c.fecha.slice(0, 7) === mes);
+    const q = (S.filtros.comp || '').toLowerCase();
+    const lista = S.compras.filter((c) => !q || `${c.numero} ${c.proveedor} ${c.items.map((i) => i.repuesto).join(' ')}`.toLowerCase().includes(q));
+    return `
+      ${encabezado('COMPRAS DEL TALLER', 'Compras de stock', 'Registra lo que compra el taller, a quién y cuánto costó. El stock y el costo se actualizan solos.',
+        `<button class="btn btn-light" data-act="nuevo-proveedor">${icon('truck')}Nuevo proveedor</button>
+         <button class="btn btn-primary" data-act="nueva-compra">${icon('plus')}Registrar compra</button>`)}
+      <div class="grid grid-4 mb">
+        ${stat('Compras registradas', S.compras.length, 'Facturas de proveedores', 'invoice', 'blue')}
+        ${stat('Total invertido', money(total), 'Desde que se usa el sistema', 'dollar', 'orange')}
+        ${stat('Invertido este mes', money(delMes.reduce((a, c) => a + c.total, 0)), `${plural(delMes.length, 'compra', 'compras')} en ${nombreMes(mes).toLowerCase()}`, 'cart', 'green')}
+        ${stat('Proveedores guardados', S.proveedores.length, 'Listos para la próxima compra', 'truck', 'red')}
+      </div>
+      <div class="card card-pad mb">
+        <div class="card-head">
+          <div><h3 class="card-title">Historial de compras</h3><p class="card-sub">Cada compra suma unidades al inventario y guarda su factura.</p></div>
+          <div class="right"><span class="pill-tag">${icon('cart')}Costo ≠ precio de venta</span></div>
+        </div>
+        <div class="toolbar">
+          <label class="search">${icon('search')}<input id="comp-q" placeholder="Buscar por número, proveedor o producto..." value="${esc(S.filtros.comp || '')}"></label>
+        </div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>Compra</th><th>Proveedor</th><th>Productos</th><th>Total</th><th>Acción</th></tr></thead>
+          <tbody>${lista.map((c) => `<tr>
+            <td><div class="td-strong">${esc(c.numero)}</div><div class="td-sub">${fecha(c.fecha)}</div></td>
+            <td><div class="td-strong">${esc(c.proveedor)}</div>${c.notas ? `<div class="td-sub">${esc(c.notas)}</div>` : ''}</td>
+            <td>${c.items.map((i) => `<div>${esc(i.repuesto)} × ${i.cantidad} <span class="td-sub" style="display:inline">a ${money(i.costo_unitario)}</span></div>`).join('')}</td>
+            <td class="td-strong">${money(c.total)}</td>
+            <td><button class="btn btn-soft btn-sm" data-compra-pdf="${c.id}">${icon('pdf')}Factura PDF</button></td></tr>`).join('')
+            || '<tr><td colspan="5"><div class="empty">Aún no hay compras registradas.</div></td></tr>'}
+          </tbody></table></div>
+      </div>
+      <div class="card card-pad">
+        <div class="card-head"><div><h3 class="card-title">Proveedores</h3><p class="card-sub">Quedan guardados para registrar la siguiente compra más rápido.</p></div></div>
+        <div class="table-wrap"><table class="tbl">
+          <thead><tr><th>Proveedor</th><th>Contacto</th><th>Compras</th><th>Total comprado</th><th>Acción</th></tr></thead>
+          <tbody>${S.proveedores.map((p) => `<tr>
+            <td><div class="item-cell"><span class="initials">${iniciales(p.nombre)}</span><div><div class="td-strong">${esc(p.nombre)}</div><div class="td-sub">${p.nit ? 'NIT ' + esc(p.nit) : 'Sin NIT'}${p.direccion ? ' · ' + esc(p.direccion) : ''}</div></div></div></td>
+            <td><div>${esc(p.telefono || '—')}</div><div class="td-sub">${esc(p.correo || '')}</div></td>
+            <td>${p.compras}${p.ultima_compra ? `<div class="td-sub">Última: ${fecha(p.ultima_compra, false)}</div>` : ''}</td>
+            <td class="td-strong">${money(p.total_comprado)}</td>
+            <td><div class="act-group" style="gap:6px">
+              <button class="btn btn-soft btn-sm" data-comprar-a="${p.id}">${icon('cart')}Comprar</button>
+              <button class="act" title="Editar proveedor" data-proveedor="${p.id}">…</button></div></td></tr>`).join('')
+            || '<tr><td colspan="5"><div class="empty">Aún no hay proveedores guardados.</div></td></tr>'}
+          </tbody></table></div>
+      </div>`;
+  }
+
+  const camposProveedor = (p = {}, pref = '') => `
+    <div class="field"><label>Nombre del proveedor *</label><input name="${pref}nombre" ${pref ? '' : 'required'} value="${esc(p.nombre)}" placeholder="Ej.: Distribuidora Autopartes del Norte"></div>
+    <div class="field"><label>NIT</label><input name="${pref}nit" value="${esc(p.nit)}" placeholder="Ej.: 900456789-1"></div>
+    <div class="field"><label>Teléfono</label><input name="${pref}telefono" value="${esc(p.telefono)}" inputmode="tel" placeholder="315 220 4410"></div>
+    <div class="field"><label>Correo</label><input name="${pref}correo" type="email" value="${esc(p.correo)}" placeholder="ventas@proveedor.com"></div>
+    <div class="field full"><label>Dirección</label><input name="${pref}direccion" value="${esc(p.direccion)}" placeholder="Ej.: Calle 10 # 4-18"></div>`;
+
+  function modalProveedor(id) {
+    const p = id ? S.proveedores.find((x) => x.id === id) : {};
+    const m = modal({ titulo: id ? 'Editar proveedor' : 'Nuevo proveedor', sub: 'Los datos quedan guardados para futuras compras.',
+      cuerpo: `<form id="f-prov" class="form-grid">${camposProveedor(p)}</form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-prov" type="submit">${icon('check')}Guardar proveedor</button>` });
+    $('#f-prov', m).onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        if (id) await Api.put(`/proveedores/${id}`, datosForm(e.target)); else await Api.post('/proveedores', datosForm(e.target));
+        cerrarModal(); toast('Proveedor guardado.'); await refrescar();
+      } catch (err) { formError(e.target, err.message); }
+    };
+  }
+
+  function modalNuevaCompra(proveedorId = null) {
+    if (!S.repuestos.length) { toast('Primero cree los repuestos en Inventario.', 'err'); return; }
+    const opciones = S.repuestos.map((r) => `<option value="${r.id}">${esc(r.nombre)} · ${esc(r.codigo)} (${r.stock} uds.)</option>`).join('');
+    const linea = () => `<div class="buy-line">
+      <select class="select" name="rep" required><option value="">Producto…</option>${opciones}</select>
+      <input class="select" type="number" min="1" value="1" name="cant" title="Cantidad">
+      <input class="select" type="number" min="0" step="100" name="costo" placeholder="Costo" title="Costo unitario (lo que paga el taller)" required>
+      <input class="select" type="number" min="0" step="100" name="venta" placeholder="Venta" title="Precio de venta al cliente">
+      <span class="buy-sub">$ 0</span>
+      <button type="button" class="act" data-quitar title="Quitar">${icon('x', 10)}</button></div>`;
+    const hayProv = S.proveedores.length > 0;
+    const m = modal({
+      titulo: 'Registrar compra de stock', sub: 'Lo comprado se suma al inventario. El costo queda separado del precio de venta al cliente.', grande: true,
+      cuerpo: `<form id="f-compra" class="form-grid">
+        <div class="full"><div class="seg" id="seg-prov">
+          <button type="button" class="${hayProv ? 'on' : ''}" data-modo="guardado" ${hayProv ? '' : 'disabled'}>Proveedor guardado</button>
+          <button type="button" class="${hayProv ? '' : 'on'}" data-modo="nuevo">Proveedor nuevo</button></div></div>
+        <div class="field full" id="prov-guardado" ${hayProv ? '' : 'hidden'}><label>Proveedor *</label><select name="proveedor_id">
+          ${S.proveedores.map((p) => `<option value="${p.id}" ${p.id === proveedorId ? 'selected' : ''}>${esc(p.nombre)}${p.telefono ? ' · ' + esc(p.telefono) : ''}</option>`).join('')}</select>
+          <div class="hint">¿No está en la lista? Elija “Proveedor nuevo” y quedará guardado.</div></div>
+        <div class="form-grid full" id="prov-nuevo" ${hayProv ? 'hidden' : ''} style="gap:inherit">${camposProveedor({}, 'p_')}</div>
+        <div class="full"><div class="section-label">Productos comprados</div>
+          <div class="buy-head"><span>Producto</span><span>Cant.</span><span>Costo unit.</span><span>Venta unit.</span><span>Subtotal</span><span></span></div>
+          <div id="lineas-compra"></div>
+          <button type="button" class="btn btn-soft btn-sm" data-agregar>${icon('plus')}Agregar producto</button>
+          <div class="hint" style="margin-top:6px">Costo: lo que le cobra el proveedor al taller. Venta: lo que se le cobrará al cliente. Si el producto no existe, créelo primero en Inventario.</div></div>
+        <div class="field full"><label>Notas</label><input name="notas" placeholder="Ej.: Factura del proveedor n.º 4581"></div>
+        <div class="full buy-total"><span>Total de la compra</span><b id="total-compra">$ 0</b></div>
+      </form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-compra" type="submit">${icon('check')}Guardar compra</button>`,
+    });
+    let modo = hayProv ? 'guardado' : 'nuevo';
+    const lineas = $('#lineas-compra', m);
+    const recalcular = () => {
+      let t = 0;
+      $$('.buy-line', lineas).forEach((l) => {
+        const sub = (Number($('[name=cant]', l).value) || 0) * (Number($('[name=costo]', l).value) || 0);
+        t += sub; $('.buy-sub', l).textContent = money(sub);
+        const c = Number($('[name=costo]', l).value), v = Number($('[name=venta]', l).value);
+        $('[name=venta]', l).classList.toggle('warn-input', !!(c && v && v <= c));
+      });
+      $('#total-compra', m).textContent = money(t);
+    };
+    const agregar = () => { lineas.insertAdjacentHTML('beforeend', linea()); };
+    agregar();
+    $('[data-agregar]', m).onclick = agregar;
+    lineas.addEventListener('click', (e) => { if (e.target.closest('[data-quitar]')) { e.target.closest('.buy-line').remove(); recalcular(); } });
+    lineas.addEventListener('change', (e) => {
+      if (e.target.name === 'rep') {
+        const r = repuesto(Number(e.target.value)); const l = e.target.closest('.buy-line');
+        if (r) { $('[name=costo]', l).value = r.precio; $('[name=venta]', l).value = r.precio_venta; }
+      }
+      recalcular();
+    });
+    lineas.addEventListener('input', recalcular);
+    $('#seg-prov', m).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-modo]'); if (!b || b.disabled) return;
+      modo = b.dataset.modo;
+      $$('#seg-prov button', m).forEach((x) => x.classList.toggle('on', x === b));
+      $('#prov-guardado', m).hidden = modo !== 'guardado'; $('#prov-nuevo', m).hidden = modo !== 'nuevo';
+    });
+    $('#f-compra', m).onsubmit = async (e) => {
+      e.preventDefault();
+      const d = datosForm(e.target);
+      const body = { notas: d.notas, items: $$('.buy-line', lineas).map((l) => ({
+        repuesto_id: Number($('[name=rep]', l).value), cantidad: Number($('[name=cant]', l).value),
+        costo_unitario: Number($('[name=costo]', l).value), precio_venta: Number($('[name=venta]', l).value) || undefined,
+      })).filter((x) => x.repuesto_id) };
+      if (modo === 'nuevo') {
+        if (!d.p_nombre?.trim()) { formError(e.target, 'Escriba el nombre del proveedor nuevo.'); return; }
+        body.proveedor_nuevo = { nombre: d.p_nombre, nit: d.p_nit, telefono: d.p_telefono, correo: d.p_correo, direccion: d.p_direccion };
+      } else body.proveedor_id = Number(d.proveedor_id);
+      try {
+        const c = await Api.post('/compras', body);
+        cerrarModal(); toast(`Compra ${c.numero} registrada. Inventario actualizado.`); await refrescar(); pdfCompra(c.id);
+      } catch (err) { formError(e.target, err.message); }
+    };
+  }
+
   /* ───────────── Render y eventos ───────────── */
   function render() {
     const { ruta, param } = rutaActual();
@@ -786,7 +1312,7 @@
 
   function enlazarEventos() {
     document.addEventListener('click', async (e) => {
-      const t = e.target.closest('[data-act],[data-go],[data-orden],[data-cliente],[data-entrada],[data-salida],[data-editar],[data-leer],[data-nueva-orden-placa]');
+      const t = e.target.closest('[data-act],[data-go],[data-orden],[data-cliente],[data-entrada],[data-salida],[data-editar],[data-leer],[data-nueva-orden-placa],[data-compra-pdf],[data-comprar-a],[data-proveedor],[data-cita-orden],[data-cita-estado]');
       if (!t) {
         if (document.body.classList.contains('nav-open') && !e.target.closest('#sidebar')) document.body.classList.remove('nav-open');
         return;
@@ -799,6 +1325,16 @@
       if (d.salida) { modalMovimientoStock('salida', Number(d.salida)); return; }
       if (d.editar) { modalEditarRepuesto(Number(d.editar)); return; }
       if (d.nuevaOrdenPlaca !== undefined) { modalNuevaOrden(d.nuevaOrdenPlaca); return; }
+      if (d.citaOrden) { modalCitaOrden(Number(d.citaOrden)); return; }
+      if (d.citaEstado) {
+        const cancelar = d.estadoCita === 'Cancelada';
+        if (cancelar && !(await confirmar('Cancelar cita', '¿Desea cancelar esta cita? El cupo queda libre para otro cliente.', 'Sí, cancelar'))) return;
+        await accion(() => Api.patch(`/citas/${d.citaEstado}/estado`, { estado: d.estadoCita }), cancelar ? 'Cita cancelada.' : 'Cita confirmada.');
+        return;
+      }
+      if (d.compraPdf) { pdfCompra(Number(d.compraPdf)); return; }
+      if (d.comprarA) { modalNuevaCompra(Number(d.comprarA)); return; }
+      if (d.proveedor) { modalProveedor(Number(d.proveedor)); return; }
       if (d.leer) { await accion(() => Api.patch(`/notificaciones/${d.leer}/leida`)); return; }
       switch (d.act) {
         case 'menu': document.body.classList.toggle('nav-open'); e.stopPropagation(); break;
@@ -810,6 +1346,11 @@
         case 'movimientos': modalMovimientos(); break;
         case 'patio': modalPatio(); break;
         case 'revisar-existencias': S.filtros.inv = { q: '', estado: 'bajo' }; ir('inventario'); break;
+        case 'citas-todas': S.filtros.citasTodas = !S.filtros.citasTodas; render(); break;
+        case 'pdf-inventario': pdfInventario(); break;
+        case 'pdf-reporte': pdfReporte(); break;
+        case 'nueva-compra': modalNuevaCompra(); break;
+        case 'nuevo-proveedor': modalProveedor(); break;
         case 'csv': try { await Api.descargarCsv(); toast('Inventario exportado a CSV.'); } catch (err) { toast(err.message, 'err'); } break;
         case 'leer-todas': await accion(() => Api.post('/notificaciones/marcar-todas'), 'Todas las notificaciones quedaron leídas.'); break;
         case 'logout': Api.cerrarSesion(); location.hash = ''; location.reload(); break;
@@ -827,13 +1368,22 @@
       if (id === 'inv-q') { S.filtros.inv = { ...(S.filtros.inv || { estado: '' }), q: e.target.value }; render(); }
       if (id === 'ord-q') { S.filtros.ord = { ...(S.filtros.ord || { estado: '' }), q: e.target.value }; render(); }
       if (id === 'cli-q') { S.filtros.cli = e.target.value; render(); }
+      if (id === 'comp-q') { S.filtros.comp = e.target.value; render(); }
     });
     document.addEventListener('change', (e) => {
       const id = e.target.id;
       if (id === 'inv-estado') { S.filtros.inv = { ...(S.filtros.inv || { q: '' }), estado: e.target.value }; render(); }
+      if (id === 'rep-mes') { S.filtros.mes = e.target.value; render(); }
       if (id === 'ord-estado') { S.filtros.ord = { ...(S.filtros.ord || { q: '' }), estado: e.target.value }; render(); }
     });
-    document.addEventListener('submit', (e) => {
+    document.addEventListener('submit', async (e) => {
+      const fr = e.target.closest('[data-responder]');
+      if (fr) {
+        e.preventDefault();
+        const d = datosForm(fr);
+        try { await accion(() => Api.post(`/solicitudes/${fr.dataset.responder}/respuesta`, { respuesta: d.respuesta, valor: Number(d.valor) }), 'Respuesta enviada al cliente.'); } catch (err) { /* ya se mostró */ }
+        return;
+      }
       if (e.target.id === 'hist-form') {
         e.preventDefault();
         const placa = $('#hist-q').value.trim();
@@ -841,6 +1391,8 @@
       }
     });
     window.addEventListener('hashchange', () => {
+      if (S.usuario?.rol === 'Cliente') return;
+      cerrarModal();
       document.body.classList.remove('nav-open');
       const { ruta } = rutaActual();
       if (ruta.id !== 'inventario') S.filtros.inv = S.filtros.inv?.estado === 'bajo' && ruta.id !== 'inventario' ? undefined : S.filtros.inv;
@@ -849,29 +1401,270 @@
   }
 
   /* ───────────── Inicio de sesión (modo servidor, JWT) ───────────── */
-  function vistaLogin() {
+  /* Selector de fecha y hora con los cupos libres del taller. */
+  function selectorFranja(cont, dias) {
+    let dia = dias.find((d) => d.horas.some((h) => h.libres > 0)) || dias[0];
+    let hora = '';
+    const pintar = () => {
+      cont.innerHTML = `<input type="hidden" name="fecha" value="${dia ? dia.fecha : ''}"><input type="hidden" name="hora" value="${hora}">
+        <div class="slot-days">${dias.map((d) => { const [, m, dd] = d.fecha.split('-'); const libres = d.horas.reduce((a, h) => a + h.libres, 0);
+          return `<button type="button" class="slot-day ${d === dia ? 'on' : ''}" data-dia="${d.fecha}" ${libres ? '' : 'disabled'}><small>${d.dia.slice(0, 3)}</small><b>${Number(dd)}</b><small>${MESES[Number(m) - 1]}</small></button>`; }).join('')}</div>
+        <div class="slot-hours">${dia ? dia.horas.map((h) => `<button type="button" class="slot-hour ${h.hora === hora ? 'on' : ''}" data-hora="${h.hora}" ${h.libres ? '' : 'disabled'}>${h.hora}<small>${h.libres ? plural(h.libres, 'cupo', 'cupos') : 'Lleno'}</small></button>`).join('') : '<div class="empty">No hay horarios disponibles.</div>'}</div>`;
+    };
+    cont.addEventListener('click', (e) => {
+      const d = e.target.closest('[data-dia]'); const h = e.target.closest('[data-hora]');
+      if (d && !d.disabled) { dia = dias.find((x) => x.fecha === d.dataset.dia); hora = ''; pintar(); }
+      if (h && !h.disabled) { hora = h.dataset.hora; pintar(); }
+    });
+    pintar();
+  }
+
+  const CAMPOS_CARRO = `
+    <div class="field"><label>Placa *</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
+    <div class="field"><label>Marca *</label><input name="marca" placeholder="Ej.: Chevrolet"></div>
+    <div class="field"><label>Modelo *</label><input name="modelo" placeholder="Ej.: Spark GT"></div>
+    <div class="field"><label>Año *</label><input name="anio" type="number" min="1950" max="2030" placeholder="2020"></div>`;
+
+  function vistaLogin(modo = 'entrar') {
+    const T = {
+      entrar: ['Iniciar sesión', 'Personal del taller: ingrese con su correo. Clientes: con su correo o la placa de su carro.'],
+      crear: ['Crear cuenta de cliente', 'Vea cómo van las órdenes de todos sus carros, pida cotizaciones y descargue sus facturas. Use el documento y una placa que ya haya registrado en el taller.'],
+      recuperar: ['Recuperar contraseña', 'Confirme su documento y la placa de su vehículo y escriba una contraseña nueva.'],
+      consultar: ['Consultar orden', 'Escriba la placa de su carro para ver en qué va.'],
+      agendar: ['Agendar cita de revisión', 'Déjenos sus datos, los del carro y lo que necesita, y elija el día y la hora.'],
+    };
+    const claves = (nueva) => `<div class="field"><label>${nueva ? 'Contraseña nueva' : 'Contraseña'}</label><input name="clave" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
+        <div class="field"><label>Repita la contraseña</label><input name="clave2" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••"></div>`;
+    const campos = {
+      entrar: `<div class="field"><label>Correo o placa</label><input name="correo" required autocomplete="username" placeholder="usuario@correo.com o ABC-123"></div>
+        <div class="field"><label>Contraseña</label><input name="clave" type="password" required autocomplete="current-password" placeholder="••••••••"></div>
+        <div class="login-forgot"><button type="button" class="link" data-login="recuperar">¿Olvidaste tu contraseña?</button></div>`,
+      crear: `<div class="field"><label>Documento de identidad</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
+        <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
+        <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="email" placeholder="usted@correo.com"></div>
+        ${claves(false)}<p class="login-help">¿Aún no ha traído su carro al taller? Use “Agendar cita” y ahí mismo crea su cuenta.</p>`,
+      recuperar: `<div class="field"><label>Documento de identidad</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
+        <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
+        ${claves(true)}<p class="login-help">¿Es personal del taller? Pídale al administrador que le cambie la contraseña.</p>`,
+      consultar: `<div class="field"><label>Placa del carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div><div id="consulta-res"></div>`,
+      agendar: `<div class="form-grid">
+          <div class="section-label full">Sus datos</div>
+          <div class="field"><label>Nombre completo *</label><input name="nombre" required placeholder="Ej.: Laura Méndez"></div>
+          <div class="field"><label>Documento *</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
+          <div class="field"><label>Teléfono móvil *</label><input name="telefono" required inputmode="tel" placeholder="300 555 0184"></div>
+          <div class="field"><label>Correo *</label><input name="correo" type="email" required placeholder="usted@correo.com"></div>
+          <div class="section-label full">Su carro</div>${CAMPOS_CARRO}
+          <div class="field full"><label>¿Qué necesita el carro? *</label><textarea name="motivo" required placeholder="Ej.: Suena al frenar y quiero una revisión general"></textarea></div>
+          <div class="section-label full">Día y hora</div>
+          <div class="full" id="franjas"><div class="empty">Cargando horarios…</div></div>
+          <div class="section-label full">Cuenta de cliente (opcional)</div>
+          <div class="field full"><label>Contraseña para su cuenta</label><input name="clave" type="password" minlength="8" autocomplete="new-password" placeholder="Si la escribe, queda con cuenta para seguir su carro"><div class="hint">Luego entra con su placa o correo y esta contraseña.</div></div>
+        </div>`,
+    };
+    const botones = { entrar: 'Ingresar', crear: 'Crear cuenta', recuperar: 'Guardar contraseña nueva', consultar: 'Consultar', agendar: 'Agendar cita' };
     $('#app').innerHTML = `
       <div class="login">
         <div class="login-form-wrap">
-          <form class="login-form" id="f-login">
-            <img src="img/logo-autogestion.jpg" alt="AutoGestión">
-            <h2>Iniciar sesión</h2>
-            <p class="page-sub">Ingrese con su cuenta del taller.</p>
-            <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="username" placeholder="usuario@taller.com"></div>
-            <div class="field"><label>Contraseña</label><input name="clave" type="password" required autocomplete="current-password" placeholder="••••••••"></div>
-            <button class="btn btn-primary btn-lg" style="width:100%" type="submit">Ingresar</button>
+          <form class="login-form ${modo === 'agendar' ? 'wide' : ''}" id="f-login">
+            <img src="img/logo-autogestion.jpg" alt="AutoGestión" class="${modo === 'entrar' ? '' : 'small'}">
+            <h2>${T[modo][0]}</h2>
+            <p class="page-sub">${T[modo][1]}</p>
+            ${campos[modo]}
+            <button class="btn btn-primary btn-lg" style="width:100%" type="submit">${botones[modo]}</button>
+            ${modo === 'entrar' ? `
+              <div class="login-or"><span>¿Es cliente del taller?</span></div>
+              <div class="login-options">
+                <button type="button" data-login="consultar">${icon('search')}<b>Consultar orden</b><small>Con la placa de su carro</small></button>
+                <button type="button" data-login="agendar">${icon('clock')}<b>Agendar cita</b><small>Elija día y hora</small></button>
+                <button type="button" data-login="crear">${icon('user')}<b>Crear cuenta</b><small>Para todos sus carros</small></button>
+              </div>`
+              : '<div class="login-switch"><button type="button" class="link" data-login="entrar">← Volver al inicio</button></div>'}
           </form>
         </div>
       </div>`;
+    $$('[data-login]').forEach((b) => { b.onclick = () => vistaLogin(b.dataset.login); });
+    if (modo === 'agendar') {
+      Api.get('/citas/disponibilidad').then((dias) => selectorFranja($('#franjas'), dias))
+        .catch((e) => { $('#franjas').innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+    }
     $('#f-login').onsubmit = async (e) => {
       e.preventDefault();
       const d = datosForm(e.target);
-      try { S.usuario = await Api.login(d.correo, d.clave); await iniciarApp(); }
+      if (d.clave2 !== undefined && d.clave !== d.clave2) { formError(e.target, 'Las contraseñas no coinciden.'); return; }
+      try {
+        if (modo === 'entrar') S.usuario = await Api.login(d.correo, d.clave);
+        else if (modo === 'crear') S.usuario = await Api.registro({ documento: d.documento, placa: d.placa, correo: d.correo, clave: d.clave });
+        else if (modo === 'recuperar') {
+          const r = await Api.post('/auth/recuperar', { documento: d.documento, placa: d.placa, clave: d.clave });
+          vistaLogin('entrar'); $('[name=correo]').value = r.correo; toast('Contraseña actualizada. Ya puede ingresar.'); return;
+        } else if (modo === 'consultar') {
+          const r = await Api.get(`/consulta/${encodeURIComponent(d.placa.trim())}`);
+          $('.form-error', e.target)?.remove();
+          $('#consulta-res').innerHTML = `<div class="consulta">
+            <div class="order-code">${esc(r.vehiculo)} <span class="plate">${esc(r.placa)}</span></div>
+            ${r.ordenes.map((o, i) => `<div class="consulta-item ${i ? 'old' : ''}"><div>${badgeEstado(o.estado)} <span class="td-sub" style="display:inline">${esc(o.codigo)} · ${fecha(o.fecha_ingreso, false)}</span></div>
+              <p>${esc(o.mensaje)}</p></div>`).join('') || '<p class="login-help">Este vehículo no tiene órdenes de servicio.</p>'}
+            <p class="login-help">Para ver el presupuesto, la cotización y la factura, entre con su cuenta de cliente.</p></div>`;
+          return;
+        } else if (modo === 'agendar') {
+          if (!d.fecha || !d.hora) { formError(e.target, 'Elija el día y la hora de la cita.'); return; }
+          const c = await Api.agendar(d);
+          if (c.usuario) { S.usuario = c.usuario; toast(`Cita agendada para el ${fecha(c.fecha, false)} a las ${c.hora}.`); await iniciarApp(); return; }
+          $('#app').innerHTML = `<div class="login"><div class="login-form-wrap"><div class="login-form" style="text-align:center">
+            <img src="img/logo-autogestion.jpg" alt="AutoGestión" class="small"><div class="ok-circle">${icon('check')}</div>
+            <h2>¡Cita agendada!</h2><p class="page-sub">Lo esperamos el <b>${fecha(c.fecha, false)}</b> a las <b>${esc(c.hora)}</b> con su ${esc(`${c.marca} ${c.modelo}`)} placa <b>${esc(c.placa)}</b>. Le enviamos el aviso a su teléfono y correo.</p>
+            <button class="btn btn-primary btn-lg" style="width:100%" data-login="entrar">Volver al inicio</button></div></div></div>`;
+          $$('[data-login]').forEach((b) => { b.onclick = () => vistaLogin(b.dataset.login); });
+          return;
+        }
+        await iniciarApp();
+      } catch (err) {
+        if (modo === 'consultar') $('#consulta-res').innerHTML = '';
+        formError(e.target, err.message);
+      }
+    };
+  }
+
+  /* ───────────── Portal del cliente: “¿En qué va mi carro?” ───────────── */
+  const PASO_TEXTO = {
+    'En Diagnóstico': 'En espera: estamos revisando su vehículo para saber qué necesita.',
+    'En Reparación': 'Su vehículo está en reparación.',
+    'Listo para Entrega': '¡Su vehículo está listo! Puede pasar a recogerlo.',
+    Entregado: 'Vehículo entregado. Gracias por confiar en nosotros.',
+  };
+  const BADGE_CITA = { Pendiente: 'b-orange', Confirmada: 'b-blue', Atendida: 'b-green', Cancelada: 'b-gray' };
+  async function vistaPortal() {
+    const c = await Api.get('/mi-cuenta');
+    // Datos mínimos para reutilizar la cotización y la factura en PDF.
+    S.clientes = [c]; S.ordenes = c.ordenes; S.portal = c;
+    S.repuestos = c.ordenes.flatMap((o) => o.detalles).map((d) => ({ id: d.repuesto_id, codigo: d.codigo, nombre: d.repuesto }));
+    const activas = c.ordenes.filter((o) => o.estado !== 'Entregado');
+    const citas = c.citas.filter((x) => x.estado === 'Pendiente' || x.estado === 'Confirmada');
+    $('#app').innerHTML = `
+      <div class="portal">
+        <header class="portal-top">
+          <img src="img/logo-autogestion.jpg" alt="AutoGestión">
+          <div class="portal-user"><b>${esc(c.nombre)}</b><span>Cliente · ${esc(S.usuario.correo)}</span></div>
+          <button class="btn btn-light btn-sm" data-act="logout">${icon('logout')}Salir</button>
+        </header>
+        <main class="portal-main">
+          <div class="eyebrow">MI CUENTA DE CLIENTE</div>
+          <h1 class="page-title">Hola, ${esc(c.nombre.split(' ')[0])}</h1>
+          <p class="page-sub">${activas.length ? `Tiene ${plural(activas.length, 'orden en proceso', 'órdenes en proceso')}. Aquí ve en qué va.` : 'No tiene vehículos en el taller en este momento.'}${citas.length ? ` Próxima cita: ${fecha(citas[citas.length - 1].fecha, false)} a las ${esc(citas[citas.length - 1].hora)}.` : ''}</p>
+          <div class="portal-actions">
+            <button class="btn btn-primary" data-portal="cita">${icon('clock')}Agendar cita</button>
+            <button class="btn btn-light" data-portal="cotizacion">${icon('pdf')}Pedir cotización</button>
+            <button class="btn btn-light" data-portal="carro">${icon('car')}Agregar otro carro</button>
+          </div>
+          ${c.ordenes.map((o) => {
+            const v = c.vehiculos.find((x) => x.placa === o.placa) || {};
+            const idx = ESTADOS.indexOf(o.estado);
+            return `<div class="card card-pad portal-card">
+              <div class="portal-head">
+                <div class="car-tile">${icon('car')}</div>
+                <div><div class="order-code">${esc(`${v.marca} ${v.modelo} ${v.anio}`)} <span class="plate">${esc(o.placa)}</span></div>
+                  <div class="order-meta">Orden ${esc(o.codigo)} · ingresó el ${fecha(o.fecha_ingreso, false)}</div></div>
+                <div class="order-side">${badgeEstado(o.estado)}</div>
+              </div>
+              <div class="track">${ESTADOS.map((e, i) => `<div class="track-step ${i < idx ? 'done' : i === idx ? 'current' : ''}"><span>${i <= idx ? icon('check', 10) : i + 1}</span><b>${e}</b></div>`).join('')}</div>
+              <div class="portal-msg">${PASO_TEXTO[o.estado] || ''}</div>
+              <div class="kv" style="margin:14px 0">
+                <div style="grid-column:1/-1"><span>Diagnóstico</span><b>${esc(o.diagnostico)}</b></div>
+                ${o.tareas ? `<div style="grid-column:1/-1"><span>Trabajo a realizar</span><b>${esc(o.tareas)}</b></div>` : ''}
+                <div><span>${o.numero_factura ? 'Total facturado' : 'Presupuesto'}</span><b>${money(o.total)}</b></div>
+                <div><span>Factura</span><b>${o.numero_factura ? esc(o.numero_factura) : 'Aún no generada'}</b></div>
+              </div>
+              <div class="doc-actions">
+                <button class="btn btn-light btn-sm" data-portal-cot="${o.id}">${icon('pdf')}Ver cotización / reporte</button>
+                ${o.numero_factura ? `<button class="btn btn-light btn-sm" data-portal-fac="${o.id}">${icon('invoice')}Ver factura</button>` : ''}
+              </div>
+            </div>`;
+          }).join('') || '<div class="card card-pad portal-card"><div class="empty">Aún no hay órdenes de servicio para sus vehículos.</div></div>'}
+          <div class="portal-grid">
+            <div class="card card-pad">
+              <div class="card-head"><div><h3 class="card-title">Mis carros</h3><p class="card-sub">Puede tener varios en la misma cuenta.</p></div></div>
+              ${c.vehiculos.map((v) => `<div class="alert-row"><div class="car-tile" style="width:30px;height:30px">${icon('car')}</div><div><div class="row-title">${esc(`${v.marca} ${v.modelo} ${v.anio}`)}</div><div class="row-sub"><span class="plate">${esc(v.placa)}</span> · ${plural(c.ordenes.filter((o) => o.placa === v.placa).length, 'orden', 'órdenes')}</div></div></div>`).join('')}
+            </div>
+            <div class="card card-pad">
+              <div class="card-head"><div><h3 class="card-title">Mis citas</h3><p class="card-sub">Revisiones agendadas en el taller.</p></div></div>
+              ${c.citas.map((x) => `<div class="alert-row"><div class="mov-tile mov-in">${icon('clock')}</div><div><div class="row-title">${fecha(x.fecha, false)} · ${esc(x.hora)} <span class="badge ${BADGE_CITA[x.estado] || 'b-gray'}">${esc(x.estado)}</span></div><div class="row-sub">${esc(x.placa)} · ${esc(x.motivo)}${x.orden ? ` · Orden ${esc(x.orden)}` : ''}</div></div></div>`).join('') || '<div class="empty">No tiene citas agendadas.</div>'}
+            </div>
+          </div>
+          <div class="card card-pad" style="margin-top:16px">
+            <div class="card-head"><div><h3 class="card-title">Mis cotizaciones</h3><p class="card-sub">Lo que ha pedido cotizar y la respuesta del taller.</p></div></div>
+            ${c.solicitudes.map((x) => `<div class="quote-item">
+              <div class="quote-top"><b>Solicitud #${x.id}</b>${x.placa ? ` <span class="plate">${esc(x.placa)}</span>` : ''} <span class="badge ${x.estado === 'Respondida' ? 'b-green' : 'b-orange'}">${esc(x.estado)}</span><span class="td-sub" style="margin-left:auto">${fecha(x.creado)}</span></div>
+              <p>${esc(x.descripcion).replace(/\n/g, '<br>')}</p>
+              ${x.estimado ? `<div class="td-sub">Estimado de repuestos según catálogo: ${money(x.estimado)}</div>` : ''}
+              ${x.estado === 'Respondida' ? `<div class="quote-answer"><b>Respuesta del taller · ${money(x.valor)}</b><p>${esc(x.respuesta)}</p></div>` : ''}
+            </div>`).join('') || '<div class="empty">Aún no ha pedido cotizaciones.</div>'}
+          </div>
+          ${c.notificaciones.length ? `<div class="card card-pad" style="margin-top:16px">
+            <div class="card-head"><div><h3 class="card-title">Avisos recibidos</h3><p class="card-sub">Lo que el taller le ha notificado.</p></div></div>
+            ${c.notificaciones.slice(0, 8).map((n) => `<div class="alert-row"><div class="mov-tile mov-in">${icon('bell')}</div><div><div class="row-title">${esc(n.titulo)}</div><div class="row-sub">${esc(n.mensaje)} · ${fecha(n.fecha)}</div></div></div>`).join('')}
+          </div>` : ''}
+        </main>
+      </div>`;
+    $$('[data-portal-cot]').forEach((b) => { b.onclick = () => pdfCotizacion(S.ordenes.find((o) => o.id === Number(b.dataset.portalCot))); });
+    $$('[data-portal-fac]').forEach((b) => { b.onclick = () => pdfFactura(S.ordenes.find((o) => o.id === Number(b.dataset.portalFac))); });
+    $$('[data-portal]').forEach((b) => { b.onclick = () => ({ cita: portalCita, cotizacion: portalCotizacion, carro: portalCarro })[b.dataset.portal](); });
+  }
+
+  const opcionesCarros = () => S.portal.vehiculos.map((v) => `<option value="${esc(v.placa)}">${esc(v.placa)} · ${esc(`${v.marca} ${v.modelo}`)}</option>`).join('');
+
+  function portalCarro() {
+    const m = modal({ titulo: 'Agregar otro carro', sub: 'Quedará en su cuenta para agendar citas y seguir sus órdenes.',
+      cuerpo: `<form id="f-carro" class="form-grid">${CAMPOS_CARRO.replace(/placeholder="Ej.: Chevrolet"/, 'required placeholder="Ej.: Chevrolet"')}<div class="field"><label>Color</label><input name="color" placeholder="Ej.: Rojo"></div></form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-carro" type="submit">${icon('check')}Guardar carro</button>` });
+    $('#f-carro', m).onsubmit = async (e) => {
+      e.preventDefault();
+      try { await Api.post('/mi-cuenta/vehiculos', datosForm(e.target)); cerrarModal(); toast('Carro agregado a su cuenta.'); await vistaPortal(); }
+      catch (err) { formError(e.target, err.message); }
+    };
+  }
+
+  async function portalCita() {
+    const m = modal({ titulo: 'Agendar cita', sub: 'Elija el carro, cuéntenos qué necesita y escoja día y hora.', grande: true,
+      cuerpo: `<form id="f-cita" class="form-grid">
+        <div class="field"><label>Carro *</label><select name="placa">${opcionesCarros()}</select></div><div class="field"></div>
+        <div class="field full"><label>¿Qué necesita? *</label><textarea name="motivo" required placeholder="Ej.: Cambio de aceite y revisión de frenos"></textarea></div>
+        <div class="full" id="franjas-p"><div class="empty">Cargando horarios…</div></div></form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-cita" type="submit">${icon('check')}Agendar</button>` });
+    try { selectorFranja($('#franjas-p', m), await Api.get('/citas/disponibilidad')); } catch (e) { toast(e.message, 'err'); }
+    $('#f-cita', m).onsubmit = async (e) => {
+      e.preventDefault();
+      const d = datosForm(e.target);
+      if (!d.fecha || !d.hora) { formError(e.target, 'Elija el día y la hora.'); return; }
+      try { const c = await Api.post('/mi-cuenta/citas', d); cerrarModal(); toast(`Cita agendada: ${fecha(c.fecha, false)} a las ${c.hora}.`); await vistaPortal(); }
+      catch (err) { formError(e.target, err.message); }
+    };
+  }
+
+  async function portalCotizacion() {
+    let cat = [];
+    try { cat = await Api.get('/mi-cuenta/catalogo'); } catch (e) { toast(e.message, 'err'); }
+    const m = modal({ titulo: 'Pedir cotización', sub: 'Elija repuestos del catálogo o describa el trabajo. El taller le responde aquí y le avisa.', grande: true,
+      cuerpo: `<form id="f-cot" class="form-grid">
+        <div class="field"><label>Carro</label><select name="placa"><option value="">General (sin carro)</option>${opcionesCarros()}</select></div><div class="field"></div>
+        <div class="field full"><label>¿Qué necesita cotizar?</label><textarea name="descripcion" placeholder="Ej.: Cambio de pastillas delanteras con mano de obra"></textarea></div>
+        <div class="full"><div class="section-label">Catálogo de repuestos</div>
+          <div class="cat-list">${cat.map((r) => `<label class="cat-item"><input type="number" min="0" value="0" data-rid="${r.id}" data-precio="${r.precio}">
+            <div><b>${esc(r.nombre)}</b><span>${esc(r.categoria)} · ${r.disponible ? 'Disponible' : 'Bajo pedido'}</span></div><em>${money(r.precio)}</em></label>`).join('')}</div></div>
+        <div class="full buy-total"><span>Estimado de repuestos</span><b id="cot-total">$ 0</b></div></form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-cot" type="submit">${icon('send')}Enviar solicitud</button>` });
+    const total = () => { $('#cot-total', m).textContent = money($$('[data-rid]', m).reduce((a, i) => a + (Number(i.value) || 0) * Number(i.dataset.precio), 0)); };
+    m.addEventListener('input', total);
+    $('#f-cot', m).onsubmit = async (e) => {
+      e.preventDefault();
+      const d = datosForm(e.target);
+      const items = $$('[data-rid]', m).filter((i) => Number(i.value) > 0).map((i) => ({ repuesto_id: Number(i.dataset.rid), cantidad: Number(i.value) }));
+      try { await Api.post('/mi-cuenta/solicitudes', { placa: d.placa, descripcion: d.descripcion, items }); cerrarModal(); toast('Solicitud enviada. El taller le responderá pronto.'); await vistaPortal(); }
       catch (err) { formError(e.target, err.message); }
     };
   }
 
   async function iniciarApp() {
+    if (S.usuario?.rol === 'Cliente') { await vistaPortal(); return; }
     await cargar();
     render();
   }

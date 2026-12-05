@@ -48,7 +48,12 @@ class Repuesto(Serializable):
     ubicacion: str
     stock: int
     stock_minimo: int
-    precio: int
+    precio: int              # costo: lo que le cuesta al taller (última compra)
+    precio_venta: int = 0    # lo que se le cobra al cliente
+
+    @property
+    def precio_cliente(self) -> int:
+        return self.precio_venta or round(self.precio * 1.4)
 
     @property
     def bajo_minimo(self) -> bool:
@@ -68,6 +73,7 @@ class Repuesto(Serializable):
     def to_dict(self):
         d = asdict(self)
         d["bajo_minimo"] = self.bajo_minimo
+        d["precio_venta"] = self.precio_cliente
         return d
 
 
@@ -82,6 +88,27 @@ class DetalleConsumo(Serializable):
 
 
 @dataclass
+class ServicioOrden(Serializable):
+    """Mano de obra / trabajo que se le cobra al cliente (va en la cotización y la factura)."""
+    id: Optional[int]
+    orden_id: int
+    descripcion: str
+    valor: int
+    fecha: Optional[str] = None
+
+
+@dataclass
+class Proveedor(Serializable):
+    id: Optional[int]
+    nombre: str
+    nit: str = ""
+    telefono: str = ""
+    correo: str = ""
+    direccion: str = ""
+    creado: Optional[str] = None
+
+
+@dataclass
 class OrdenDeServicio(Serializable):
     id: Optional[int]
     codigo: str
@@ -91,7 +118,27 @@ class OrdenDeServicio(Serializable):
     tareas: str = ""
     estado: str = EN_DIAGNOSTICO
     firma_digital: Optional[str] = None
+    numero_factura: Optional[str] = None
+    fecha_factura: Optional[str] = None
     detalles: list = field(default_factory=list)
+    servicios: list = field(default_factory=list)
+
+    @property
+    def total_repuestos(self) -> int:
+        return sum(d.subtotal for d in self.detalles)
+
+    @property
+    def total_servicios(self) -> int:
+        return sum(s.valor for s in self.servicios)
+
+    @property
+    def total(self) -> int:
+        return self.total_repuestos + self.total_servicios
+
+    def to_dict(self):
+        d = asdict(self)
+        d.update(total_repuestos=self.total_repuestos, total_servicios=self.total_servicios, total=self.total)
+        return d
 
     @property
     def activa(self) -> bool:

@@ -1,6 +1,6 @@
 from flask import jsonify, g
 from . import api_bp
-from .comun import ag, cuerpo, requiere_jwt
+from .comun import ag, cuerpo, requiere_jwt, PROPIETARIO, MECANICO, CLIENTE
 
 
 @api_bp.get("/health")
@@ -16,7 +16,18 @@ def login():
     return jsonify(token=token, tipo="Bearer", usuario=usuario)
 
 
+@api_bp.post("/auth/registro")
+def registro_cliente():
+    token, usuario = ag().auth.registrar_cliente(cuerpo())
+    return jsonify(token=token, tipo="Bearer", usuario=usuario), 201
+
+
+@api_bp.post("/auth/recuperar")
+def recuperar_clave():
+    return jsonify(ag().auth.recuperar_clave(cuerpo()))
+
+
 @api_bp.get("/auth/me")
-@requiere_jwt()
+@requiere_jwt(roles=[PROPIETARIO, MECANICO, CLIENTE])
 def yo():
     return jsonify(g.usuario)

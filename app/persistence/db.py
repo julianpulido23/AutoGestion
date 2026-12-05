@@ -9,7 +9,8 @@ CREATE TABLE IF NOT EXISTS usuarios (
     nombre TEXT NOT NULL,
     correo TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
-    rol TEXT NOT NULL
+    rol TEXT NOT NULL,
+    cliente_id INTEGER
 );
 CREATE TABLE IF NOT EXISTS clientes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,7 +38,8 @@ CREATE TABLE IF NOT EXISTS repuestos (
     ubicacion TEXT NOT NULL,
     stock INTEGER NOT NULL CHECK (stock >= 0),
     stock_minimo INTEGER NOT NULL CHECK (stock_minimo >= 0),
-    precio INTEGER NOT NULL CHECK (precio >= 0)
+    precio INTEGER NOT NULL CHECK (precio >= 0),
+    precio_venta INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS ordenes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -47,7 +49,64 @@ CREATE TABLE IF NOT EXISTS ordenes (
     diagnostico TEXT NOT NULL,
     tareas TEXT NOT NULL DEFAULT '',
     estado TEXT NOT NULL,
-    firma_digital TEXT
+    firma_digital TEXT,
+    numero_factura TEXT,
+    fecha_factura TEXT
+);
+CREATE TABLE IF NOT EXISTS servicios_orden (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    orden_id INTEGER NOT NULL REFERENCES ordenes(id),
+    descripcion TEXT NOT NULL,
+    valor INTEGER NOT NULL CHECK (valor >= 0),
+    fecha TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS proveedores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nombre TEXT NOT NULL UNIQUE,
+    nit TEXT NOT NULL DEFAULT '',
+    telefono TEXT NOT NULL DEFAULT '',
+    correo TEXT NOT NULL DEFAULT '',
+    direccion TEXT NOT NULL DEFAULT '',
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS compras (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero TEXT NOT NULL UNIQUE,
+    proveedor_id INTEGER NOT NULL REFERENCES proveedores(id),
+    fecha TEXT NOT NULL,
+    total INTEGER NOT NULL,
+    notas TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS compra_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    compra_id INTEGER NOT NULL REFERENCES compras(id),
+    repuesto_id INTEGER NOT NULL REFERENCES repuestos(id),
+    cantidad INTEGER NOT NULL CHECK (cantidad > 0),
+    costo_unitario INTEGER NOT NULL CHECK (costo_unitario >= 0),
+    subtotal INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS citas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id INTEGER REFERENCES clientes(id),
+    placa TEXT NOT NULL,
+    motivo TEXT NOT NULL,
+    fecha TEXT NOT NULL,
+    hora TEXT NOT NULL,
+    estado TEXT NOT NULL DEFAULT 'Pendiente',
+    orden_id INTEGER REFERENCES ordenes(id),
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS solicitudes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    cliente_id INTEGER NOT NULL REFERENCES clientes(id),
+    placa TEXT NOT NULL DEFAULT '',
+    descripcion TEXT NOT NULL,
+    estimado INTEGER NOT NULL DEFAULT 0,
+    estado TEXT NOT NULL DEFAULT 'Pendiente',
+    respuesta TEXT NOT NULL DEFAULT '',
+    valor INTEGER NOT NULL DEFAULT 0,
+    creado TEXT NOT NULL,
+    respondido TEXT
 );
 CREATE TABLE IF NOT EXISTS detalle_consumo (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,6 +131,7 @@ CREATE TABLE IF NOT EXISTS notificaciones (
     cliente_id INTEGER REFERENCES clientes(id),
     orden_id INTEGER REFERENCES ordenes(id),
     canal TEXT NOT NULL DEFAULT 'pantalla',
+    entregas TEXT NOT NULL DEFAULT '',
     leida INTEGER NOT NULL DEFAULT 0,
     fecha TEXT NOT NULL
 );
@@ -81,6 +141,15 @@ CREATE TABLE IF NOT EXISTS notificaciones (
 ESQUEMA_PG = (ESQUEMA
               .replace("INTEGER PRIMARY KEY AUTOINCREMENT", "SERIAL PRIMARY KEY")
               .replace(" DEFAULT (datetime('now','localtime'))", ""))
+
+# Columnas agregadas después de la primera versión: se crean si la base ya existía.
+MIGRACIONES = [
+    ("usuarios", "cliente_id", "INTEGER"),
+    ("repuestos", "precio_venta", "INTEGER NOT NULL DEFAULT 0"),
+    ("ordenes", "numero_factura", "TEXT"),
+    ("ordenes", "fecha_factura", "TEXT"),
+    ("notificaciones", "entregas", "TEXT NOT NULL DEFAULT ''"),
+]
 
 # Tablas cuya clave primaria no es "id" (no devuelven RETURNING id).
 SIN_ID = ("vehiculos",)
@@ -120,6 +189,13 @@ class Database:
                         self.conn.execute(stmt)
         else:
             self.conn.executescript(ESQUEMA)
+        for tabla, columna, tipo in MIGRACIONES:
+            existe = self.one(
+                "SELECT 1 AS si FROM information_schema.columns WHERE table_name=? AND column_name=?", (tabla, columna)
+            ) if self.postgres else any(
+                c["name"] == columna for c in self.query(f"PRAGMA table_info({tabla})"))
+            if not existe:
+                self.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} {tipo}")
 
     def query(self, sql, params=()):
         with self.lock:

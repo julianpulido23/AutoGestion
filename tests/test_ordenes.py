@@ -30,7 +30,7 @@ def test_crearOrden_conRepuestos_descuentaInventario(client, auth, ag):
                           "repuestos": [{"repuesto_id": 4, "cantidad": 4}]})
     assert r.status_code == 201
     assert ag.inventario.obtener(4).stock == antes - 4
-    assert r.get_json()["detalles"][0]["subtotal"] == 4 * 12500
+    assert r.get_json()["detalles"][0]["subtotal"] == 4 * 17500  # precio de venta al cliente
 
 
 def test_crearOrden_conStockInsuficiente_noGuardaNada(client, auth, ag):

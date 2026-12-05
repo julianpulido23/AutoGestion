@@ -1,14 +1,17 @@
 """Composición de dependencias (inyección manual: cada servicio recibe sus colaboradores)."""
 from .persistence.db import Database
-from .persistence.seed import sembrar
+from .persistence.seed import sembrar, sembrar_complementos
 from .persistence import repositorios as R
-from .services.notificador import NotificadorPantalla
+from .services.notificador import NotificadorMultiCanal
 from .services.notificacion_service import NotificacionService
 from .services.inventario_service import InventarioService
 from .services.cliente_service import ClienteService
 from .services.orden_service import OrdenService
 from .services.auth_service import AuthService
 from .services.reporte_service import ReporteService
+from .services.compra_service import CompraService
+from .services.cita_service import CitaService
+from .services.portal_service import PortalService
 
 
 class Contenedor:
@@ -17,12 +20,18 @@ class Contenedor:
         self.db.crear_esquema()
         if config.get("SEED_DEMO", True) and self.db.vacia():
             sembrar(self.db)
+        if config.get("SEED_DEMO", True):
+            sembrar_complementos(self.db)
         clientes, vehiculos = R.ClienteRepositorio(self.db), R.VehiculoRepositorio(self.db)
         repuestos, ordenes = R.RepuestoRepositorio(self.db), R.OrdenRepositorio(self.db)
-        self.notificaciones = NotificacionService(R.NotificacionRepositorio(self.db), notificador or NotificadorPantalla())
+        self.notificaciones = NotificacionService(R.NotificacionRepositorio(self.db), notificador or NotificadorMultiCanal())
         self.inventario = InventarioService(repuestos, self.db)
         self.clientes = ClienteService(clientes, vehiculos, ordenes, self.db)
-        self.ordenes = OrdenService(ordenes, vehiculos, clientes, self.inventario, self.notificaciones, self.db)
-        self.auth = AuthService(R.UsuarioRepositorio(self.db), config["SECRET_KEY"], config.get("JWT_HORAS", 8))
-        self.reportes = ReporteService(ordenes, self.inventario)
+        self.ordenes = OrdenService(ordenes, vehiculos, clientes, self.inventario, self.notificaciones, self.db,
+                                    registro_clientes=self.clientes)
+        self.compras = CompraService(R.ProveedorRepositorio(self.db), R.CompraRepositorio(self.db), self.inventario, self.db)
+        self.auth = AuthService(R.UsuarioRepositorio(self.db), config["SECRET_KEY"], config.get("JWT_HORAS", 8), clientes, vehiculos)
+        self.citas = CitaService(self.db, clientes, vehiculos, self.clientes, self.ordenes, self.auth, self.notificaciones)
+        self.portal = PortalService(self.db, clientes, vehiculos, ordenes, self.inventario, self.notificaciones)
+        self.reportes = ReporteService(ordenes, self.inventario, self.compras)
         self.repos = {"clientes": clientes, "vehiculos": vehiculos}

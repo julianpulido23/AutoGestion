@@ -1,6 +1,7 @@
 import pytest
 from app import create_app
 from app.config import TestConfig
+from app.services.notificador import NotificadorPantalla
 
 
 def _limpiar_postgres():
@@ -8,14 +9,14 @@ def _limpiar_postgres():
     if TestConfig.DATABASE_URL:
         import psycopg
         with psycopg.connect(TestConfig.DATABASE_URL, autocommit=True) as c:
-            c.execute("DROP TABLE IF EXISTS notificaciones, movimientos, detalle_consumo, ordenes, "
-                      "repuestos, vehiculos, clientes, usuarios CASCADE")
+            c.execute("DROP TABLE IF EXISTS solicitudes, citas, compra_items, compras, proveedores, servicios_orden, notificaciones, "
+                      "movimientos, detalle_consumo, ordenes, repuestos, vehiculos, clientes, usuarios CASCADE")
 
 
 @pytest.fixture
 def app():
     _limpiar_postgres()
-    return create_app(TestConfig)
+    return create_app(TestConfig, NotificadorPantalla())
 
 
 @pytest.fixture

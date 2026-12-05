@@ -1,41 +1,174 @@
 """Puerto de notificación (INotificadorService) y sus adaptadores.
 
-El póster define la mensajería como asíncrona por SMS / WhatsApp. El MVP registra el aviso
-en pantalla; el adaptador SMS/WhatsApp queda listo para conectarse a un proveedor real.
+El póster define la mensajería como asíncrona por SMS / WhatsApp. Cada cambio de estado:
+  1. queda registrado en el centro de notificaciones (siempre), y
+  2. se envía en un hilo aparte por WhatsApp, SMS y correo cuando hay credenciales configuradas.
+
+Canales reales (variables de entorno, todas opcionales):
+  - WhatsApp y SMS: Twilio  -> TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_SMS_FROM, TWILIO_WHATSAPP_FROM
+  - Correo: Brevo (HTTP, funciona en Render gratis) -> BREVO_API_KEY, CORREO_REMITENTE
+            o Gmail por SMTP (en un PC o servidor que permita SMTP) -> GMAIL_USUARIO, GMAIL_CLAVE_APP
+Sin credenciales el canal queda "no configurado" y la app sigue funcionando igual.
 """
+import base64
+import json
 import logging
+import os
+import re
+import smtplib
 import threading
+import urllib.parse
+import urllib.request
 from abc import ABC, abstractmethod
+from email.message import EmailMessage
 
 log = logging.getLogger("autogestion.notificador")
+NOMBRE_TALLER = os.environ.get("NOMBRE_TALLER", "AutoGestión")
+
+
+def telefono_internacional(telefono: str) -> str:
+    """'300 555 0184' -> '+573005550184' (Colombia por defecto)."""
+    dig = re.sub(r"\D", "", telefono or "")
+    if len(dig) == 10:
+        dig = "57" + dig
+    return "+" + dig if dig else ""
+
+
+def _post(url, datos, cabeceras, como_json=False):
+    cuerpo = json.dumps(datos).encode() if como_json else urllib.parse.urlencode(datos).encode()
+    req = urllib.request.Request(url, data=cuerpo, headers=cabeceras, method="POST")
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return r.status
+
+
+class Canal(ABC):
+    nombre = ""
+
+    @abstractmethod
+    def configurado(self) -> bool: ...
+
+    @abstractmethod
+    def enviar(self, cliente, titulo: str, mensaje: str) -> None: ...
+
+
+class _Twilio(Canal):
+    def __init__(self, env):
+        self.sid = env.get("TWILIO_ACCOUNT_SID", "")
+        self.token = env.get("TWILIO_AUTH_TOKEN", "")
+
+    def _mandar(self, origen, destino, mensaje):
+        auth = base64.b64encode(f"{self.sid}:{self.token}".encode()).decode()
+        _post(f"https://api.twilio.com/2010-04-01/Accounts/{self.sid}/Messages.json",
+              {"From": origen, "To": destino, "Body": mensaje},
+              {"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"})
+
+
+class CanalSms(_Twilio):
+    nombre = "sms"
+
+    def __init__(self, env=os.environ):
+        super().__init__(env)
+        self.origen = env.get("TWILIO_SMS_FROM", "")
+
+    def configurado(self):
+        return bool(self.sid and self.token and self.origen)
+
+    def enviar(self, cliente, titulo, mensaje):
+        self._mandar(self.origen, telefono_internacional(cliente.telefono), f"{NOMBRE_TALLER}: {mensaje}")
+
+
+class CanalWhatsApp(_Twilio):
+    nombre = "whatsapp"
+
+    def __init__(self, env=os.environ):
+        super().__init__(env)
+        self.origen = env.get("TWILIO_WHATSAPP_FROM", "")
+
+    def configurado(self):
+        return bool(self.sid and self.token and self.origen)
+
+    def enviar(self, cliente, titulo, mensaje):
+        origen = self.origen if self.origen.startswith("whatsapp:") else f"whatsapp:{self.origen}"
+        self._mandar(origen, f"whatsapp:{telefono_internacional(cliente.telefono)}",
+                     f"*{NOMBRE_TALLER}* · {titulo}\n{mensaje}")
+
+
+class CanalCorreo(Canal):
+    nombre = "correo"
+
+    def __init__(self, env=os.environ):
+        self.brevo = env.get("BREVO_API_KEY", "")
+        self.gmail = env.get("GMAIL_USUARIO", "")
+        self.clave = env.get("GMAIL_CLAVE_APP", "")
+        self.remitente = env.get("CORREO_REMITENTE", "") or self.gmail
+
+    def configurado(self):
+        return bool((self.brevo and self.remitente) or (self.gmail and self.clave))
+
+    def enviar(self, cliente, titulo, mensaje):
+        asunto = f"{NOMBRE_TALLER} · {titulo}"
+        texto = f"Hola {cliente.nombre},\n\n{mensaje}\n\n{NOMBRE_TALLER}"
+        if self.brevo:
+            _post("https://api.brevo.com/v3/smtp/email",
+                  {"sender": {"name": NOMBRE_TALLER, "email": self.remitente},
+                   "to": [{"email": cliente.correo, "name": cliente.nombre}],
+                   "subject": asunto, "textContent": texto},
+                  {"api-key": self.brevo, "Content-Type": "application/json", "Accept": "application/json"},
+                  como_json=True)
+            return
+        m = EmailMessage()
+        m["Subject"], m["From"], m["To"] = asunto, self.remitente, cliente.correo
+        m.set_content(texto)
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as s:
+            s.login(self.gmail, self.clave)
+            s.send_message(m)
 
 
 class INotificadorService(ABC):
     canal = "pantalla"
 
     @abstractmethod
-    def enviar(self, destino: str, mensaje: str) -> None: ...
+    def enviar(self, cliente, titulo: str, mensaje: str, al_terminar=None) -> None: ...
+
+    def canales(self) -> dict:
+        return {}
 
 
 class NotificadorPantalla(INotificadorService):
-    """El aviso queda en el centro de notificaciones. No envía SMS reales."""
+    """El aviso solo queda en el centro de notificaciones (se usa en las pruebas)."""
     canal = "pantalla"
 
-    def enviar(self, destino, mensaje):
-        log.info("Aviso en pantalla para %s: %s", destino, mensaje)
+    def enviar(self, cliente, titulo, mensaje, al_terminar=None):
+        log.info("Aviso en pantalla para %s: %s", cliente.nombre, mensaje)
 
 
-class NotificadorSmsWhatsApp(INotificadorService):
-    """Adaptador asíncrono: entrega en un hilo aparte para no bloquear la petición HTTP."""
-    canal = "sms"
+class NotificadorMultiCanal(INotificadorService):
+    """Adaptador asíncrono: envía por WhatsApp, SMS y correo en un hilo aparte para no bloquear la petición."""
+    canal = "pantalla"
 
-    def __init__(self, cliente_proveedor=None):
-        self.proveedor = cliente_proveedor
+    def __init__(self, canales=None, asincrono=True):
+        self.lista = canales if canales is not None else [CanalWhatsApp(), CanalSms(), CanalCorreo()]
+        self.asincrono = asincrono
 
-    def enviar(self, destino, mensaje):
+    def canales(self):
+        return {c.nombre: c.configurado() for c in self.lista}
+
+    def enviar(self, cliente, titulo, mensaje, al_terminar=None):
         def _tarea():
-            if self.proveedor is None:
-                log.info("[SMS simulado] %s -> %s", destino, mensaje)
-            else:
-                self.proveedor.send(to=destino, body=mensaje)
-        threading.Thread(target=_tarea, daemon=True).start()
+            resultado = {}
+            for c in self.lista:
+                if not c.configurado():
+                    resultado[c.nombre] = "no configurado"
+                    continue
+                try:
+                    c.enviar(cliente, titulo, mensaje)
+                    resultado[c.nombre] = "enviado"
+                except Exception as e:  # el aviso en pantalla nunca se pierde por un fallo externo
+                    log.warning("Fallo enviando %s a %s: %s", c.nombre, cliente.nombre, e)
+                    resultado[c.nombre] = "error"
+            if al_terminar:
+                al_terminar(resultado)
+        if self.asincrono:
+            threading.Thread(target=_tarea, daemon=True).start()
+        else:
+            _tarea()

@@ -33,3 +33,16 @@ def estado_orden(oid):
 def repuesto_orden(oid):
     d = cuerpo()
     return jsonify(ag().ordenes.agregar_repuesto(oid, d.get("repuesto_id"), d.get("cantidad", 1)).to_dict()), 201
+
+
+@api_bp.post("/ordenes/<int:oid>/servicios")
+@requiere_jwt()
+def servicio_orden(oid):
+    d = cuerpo()
+    return jsonify(ag().ordenes.agregar_servicio(oid, d.get("descripcion"), d.get("valor")).to_dict()), 201
+
+
+@api_bp.post("/ordenes/<int:oid>/factura")
+@requiere_jwt()
+def factura_orden(oid):
+    return jsonify(ag().ordenes.facturar(oid).to_dict())

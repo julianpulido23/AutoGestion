@@ -3,8 +3,10 @@ info:
   title: AutoGestión API
   version: 1.0.0
   description: >
-    API REST de AutoGestión (Nivel 2 de Richardson). Todos los endpoints, salvo /health y /auth/login,
-    requieren un token JWT en la cabecera `Authorization: Bearer <token>`.
+    API REST de AutoGestión (Nivel 2 de Richardson). Salvo /health, /auth/login, /auth/registro,
+    /auth/recuperar, /consulta/{placa}, /citas/disponibilidad y POST /citas, todos los endpoints
+    requieren un token JWT en la cabecera `Authorization: Bearer <token>`. Los endpoints del taller
+    no aceptan tokens de rol Cliente; los de /mi-cuenta son solo para clientes.
 servers:
   - url: /api/v1
 security:
@@ -16,6 +18,9 @@ tags:
   - name: Inventario
   - name: Notificaciones
   - name: Reportes
+  - name: Compras
+  - name: Citas
+  - name: Portal del cliente
 paths:
   /health:
     get:
@@ -233,6 +238,198 @@ paths:
       summary: Órdenes por estado e inventario que requiere atención
       responses:
         "200": { description: Reporte }
+  /reportes/mensual:
+    get:
+      tags: [Reportes]
+      summary: Ingresos (facturas), inversión (compras de stock) y ganancia de un mes
+      parameters:
+        - { name: mes, in: query, schema: { type: string, example: "2026-10" } }
+      responses:
+        "200": { description: Reporte del mes }
+  /ordenes/{id}/servicios:
+    post:
+      tags: [Órdenes]
+      summary: Agrega mano de obra o un servicio a la orden (va en la cotización y la factura)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { descripcion: { type: string }, valor: { type: integer } } }
+      responses:
+        "201": { description: Orden actualizada }
+  /ordenes/{id}/factura:
+    post:
+      tags: [Órdenes]
+      summary: Genera la factura de la orden (F-0001, F-0002...). Si ya existe devuelve la misma
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: Orden facturada }
+  /notificaciones/canales:
+    get:
+      tags: [Notificaciones]
+      summary: Qué canales automáticos (WhatsApp, SMS, correo) están configurados
+      responses:
+        "200": { description: OK }
+  /proveedores:
+    get:
+      tags: [Compras]
+      summary: Proveedores guardados con su total comprado
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Compras]
+      summary: Guarda un proveedor (solo propietario)
+      responses:
+        "201": { description: Creado }
+  /proveedores/{id}:
+    put:
+      tags: [Compras]
+      summary: Edita un proveedor (solo propietario)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: OK }
+  /compras:
+    get:
+      tags: [Compras]
+      summary: Historial de compras de stock
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Compras]
+      summary: Registra una compra (proveedor_id o proveedor_nuevo + items). Suma stock y actualiza el costo
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                proveedor_id: { type: integer }
+                proveedor_nuevo: { type: object }
+                notas: { type: string }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      repuesto_id: { type: integer }
+                      cantidad: { type: integer }
+                      costo_unitario: { type: integer }
+                      precio_venta: { type: integer }
+      responses:
+        "201": { description: Compra registrada (C-0001, C-0002...) }
+  /compras/{id}:
+    get:
+      tags: [Compras]
+      summary: Detalle de una compra (factura de compra)
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: OK }
+  /auth/registro:
+    post:
+      tags: [Portal del cliente]
+      security: []
+      summary: Crea la cuenta de un cliente verificando documento + placa registrados
+      responses:
+        "201": { description: Cuenta creada (devuelve token) }
+        "401": { description: Documento y placa no coinciden }
+  /auth/recuperar:
+    post:
+      tags: [Portal del cliente]
+      security: []
+      summary: Restablece la contraseña de un cliente verificando documento + placa
+      responses:
+        "200": { description: Contraseña actualizada }
+  /consulta/{placa}:
+    get:
+      tags: [Portal del cliente]
+      security: []
+      summary: Consulta pública del estado de la orden por placa (sin datos personales ni valores)
+      parameters:
+        - { name: placa, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Estado de las últimas órdenes }
+  /mi-cuenta:
+    get:
+      tags: [Portal del cliente]
+      summary: Carros, órdenes (con presupuesto y factura), citas, cotizaciones y avisos del cliente
+      responses:
+        "200": { description: OK }
+  /mi-cuenta/vehiculos:
+    post:
+      tags: [Portal del cliente]
+      summary: Agrega otro carro a la cuenta del cliente
+      responses:
+        "201": { description: Creado }
+  /mi-cuenta/catalogo:
+    get:
+      tags: [Portal del cliente]
+      summary: Catálogo de repuestos con precio de venta
+      responses:
+        "200": { description: OK }
+  /mi-cuenta/solicitudes:
+    post:
+      tags: [Portal del cliente]
+      summary: Pide una cotización (descripción y/o repuestos del catálogo)
+      responses:
+        "201": { description: Solicitud creada }
+  /mi-cuenta/citas:
+    get:
+      tags: [Portal del cliente]
+      summary: Citas del cliente
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Portal del cliente]
+      summary: Agenda una cita para uno de sus carros
+      responses:
+        "201": { description: Cita agendada }
+  /solicitudes:
+    get:
+      tags: [Citas]
+      summary: Solicitudes de cotización de los clientes
+      responses:
+        "200": { description: OK }
+  /solicitudes/{id}/respuesta:
+    post:
+      tags: [Citas]
+      summary: Responde una cotización (respuesta + valor) y avisa al cliente
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: OK }
+  /citas/disponibilidad:
+    get:
+      tags: [Citas]
+      security: []
+      summary: Días y horas con cupos libres (lunes a sábado)
+      responses:
+        "200": { description: OK }
+  /citas:
+    get:
+      tags: [Citas]
+      summary: Citas agendadas (personal del taller)
+      responses:
+        "200": { description: OK }
+    post:
+      tags: [Citas]
+      security: []
+      summary: Agenda una cita desde la página de inicio; registra al cliente y, si envía clave, le crea la cuenta
+      responses:
+        "201": { description: Cita agendada }
+        "409": { description: Horario lleno o placa de otro cliente }
+  /citas/{id}/estado:
+    patch:
+      tags: [Citas]
+      summary: Confirma, cancela o marca atendida una cita
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { description: OK }
+  /citas/{id}/orden:
+    post:
+      tags: [Citas]
+      summary: Convierte la cita en una orden de servicio
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "201": { description: Orden creada }
 components:
   securitySchemes:
     bearerAuth:
@@ -267,7 +464,7 @@ components:
         cantidad: { type: integer, example: 1 }
     NuevaOrden:
       type: object
-      required: [placa, diagnostico]
+      required: [diagnostico]
       properties:
         placa: { type: string, example: KLM-284 }
         diagnostico: { type: string, example: Cambio de aceite y revisión general }
@@ -276,3 +473,9 @@ components:
         repuestos:
           type: array
           items: { $ref: "#/components/schemas/ItemRepuesto" }
+        servicios:
+          type: array
+          items: { type: object, properties: { descripcion: { type: string }, valor: { type: integer } } }
+        cliente_nuevo:
+          $ref: "#/components/schemas/NuevoCliente"
+          description: Si llega, se registra el cliente y su carro en la misma operación y se ignora placa

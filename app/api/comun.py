@@ -15,7 +15,8 @@ def requiere_jwt(roles=None):
             if not cab.startswith("Bearer "):
                 raise NoAutorizadoError("Falta el token de acceso (Authorization: Bearer).")
             g.usuario = ag().auth.verificar(cab[7:])
-            if roles and g.usuario["rol"] not in roles:
+            # Sin roles explícitos el endpoint es del personal del taller: los clientes no entran.
+            if (roles and g.usuario["rol"] not in roles) or (not roles and g.usuario["rol"] == CLIENTE):
                 raise ProhibidoError("Su rol no tiene permiso para esta acción.")
             return fn(*a, **kw)
         return envoltura
@@ -30,3 +31,5 @@ def cuerpo():
 
 
 PROPIETARIO = "Propietario del taller"
+CLIENTE = "Cliente"
+MECANICO = "Mecánico de patio"

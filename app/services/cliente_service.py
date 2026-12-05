@@ -58,6 +58,10 @@ class ClienteService:
         for c in self.clientes.listar():
             d = c.to_dict()
             d["vehiculos"] = [v.to_dict() for v in vehs if v.cliente_id == c.id]
+            ords = sorted((o for v in d["vehiculos"] for o in self.ordenes.por_placa(v["placa"])),
+                          key=lambda o: (o.fecha_ingreso, o.id), reverse=True)
+            d["ordenes"] = [{"id": o.id, "codigo": o.codigo, "estado": o.estado, "placa": o.placa,
+                             "fecha_ingreso": o.fecha_ingreso, "total": o.total} for o in ords]
             salida.append(d)
         return salida
 

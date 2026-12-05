@@ -14,7 +14,31 @@ AutoGestión centraliza la operación y el inventario del taller en un MVP. Reem
 | RF-03 | Inventario con descuento automático: stock y alertas de mínimo | *Inventario* (entradas, salidas, alertas, CSV). Al asignar un repuesto a una orden el stock baja solo |
 | RF-04 | Estado de la orden y aviso al cliente: diagnóstico → reparación → listo | Botones de estado en la orden, *Flujo rápido para patio* y *Notificaciones* |
 | HU-04 | Historial de mantenimiento por placa | *Historial por placa* |
-| HU-05 | Reportes | *Reportes*: órdenes por estado e inventario que requiere atención |
+| HU-05 | Reportes | *Reportes*: órdenes por estado, inventario que requiere atención, y ganancias e inversión del mes (con reporte en PDF) |
+
+Funciones agregadas para la operación diaria del taller:
+
+| Función | Dónde está |
+|---|---|
+| Orden con cliente nuevo de una vez | *Nueva orden* → “Cliente nuevo”: se registran cliente, carro y orden en un solo paso |
+| Mano de obra, cotización y factura en PDF | En la orden: servicios, “Cotización PDF” y “Generar factura” (F-0001, F-0002…) |
+| Compras de stock | *Compras de stock*: proveedores guardados, factura de compra en PDF; el costo de compra queda separado del precio de venta |
+| Reporte de inventario en PDF | *Inventario* → “Reporte PDF” |
+| Avisos por WhatsApp, SMS y correo | Automáticos si se configuran las variables (ver abajo) y con un toque desde *Notificaciones* |
+| Página de inicio para clientes | “Consultar orden” (solo con la placa), “Agendar cita” (con horarios libres) y “Crear cuenta” / “¿Olvidaste tu contraseña?” |
+| Cuenta de cliente | Entra con su correo o la placa: ve el estado y el presupuesto de todos sus carros, descarga cotizaciones y facturas, agenda citas y pide cotizaciones |
+| Citas y cotizaciones (taller) | *Citas*: confirmar, cancelar o convertir la cita en orden, y responder cotizaciones |
+
+### Avisos automáticos al cliente (opcional)
+
+Sin configurar nada, cada aviso queda en *Notificaciones* con botones de WhatsApp, correo y SMS que abren el mensaje listo para enviar.
+Para que se envíen solos al cambiar el estado de una orden, agregue estas variables en Render (*Environment*):
+
+| Canal | Variables | De dónde salen |
+|---|---|---|
+| WhatsApp y SMS | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM` | Cuenta de [Twilio](https://www.twilio.com) (la prueba gratis solo envía a números verificados; WhatsApp usa el *sandbox* de Twilio) |
+| Correo | `BREVO_API_KEY`, `CORREO_REMITENTE` | Cuenta gratis de [Brevo](https://www.brevo.com) con su Gmail verificado como remitente. Se usa API HTTP porque Render gratis bloquea el envío por SMTP |
+| Correo (en un PC o servidor propio) | `GMAIL_USUARIO`, `GMAIL_CLAVE_APP` | Contraseña de aplicación de Google |
 
 Requisitos no funcionales:
 
@@ -62,8 +86,9 @@ Cuentas de demostración:
 |---|---|---|
 | Propietario del taller | admin@autogestion.com | Admin123* |
 | Mecánico de patio | mecanico@autogestion.com | Mecanico123* |
+| Cliente (Laura Méndez) | laura.mendez@email.com o placa KLM-284 | Cliente123* |
 
-La primera vez se crea la base `instance/autogestion.db` (SQLite) con los datos de demostración del póster: 7 repuestos, 51 unidades, 2 órdenes activas y 3 alertas. Para volver a empezar, borre ese archivo.
+La primera vez se crea la base `instance/autogestion.db` (SQLite) con los datos de demostración del póster: 7 repuestos, 51 unidades, 2 órdenes activas y 3 alertas. Para volver a empezar, borre ese archivo. Las bases que ya existían se actualizan solas (columnas y tablas nuevas) al arrancar.
 
 ### Base de datos
 
@@ -89,13 +114,15 @@ docker compose up -d --build
 pytest -v
 ```
 
-Las 24 pruebas automatizadas incluyen las tres del póster:
+Las 43 pruebas automatizadas incluyen las tres del póster:
 
 | Prueba del póster | Archivo | Resultado esperado |
 |---|---|---|
 | Creación de órdenes: `crearOrden_conPlacaValida` | `tests/test_ordenes.py` | **201** y la orden queda vinculada a la placa |
 | Inventario, stock insuficiente: `descontarStock_cantidadInsuficiente` | `tests/test_inventario.py` | Lanza una **excepción** y no deja saldos negativos |
 | Autenticación y HTTPS (bcrypt + JWT) | `tests/test_auth.py` | Hash bcrypt, JWT válido, 401 sin token, redirección a HTTPS con HSTS |
+
+Las demás pruebas cubren compras, facturas, reporte mensual, avisos por canal, portal del cliente y citas.
 
 Además, el pipeline de GitHub Actions (`.github/workflows/ci.yml`) ejecuta **linter → pruebas → build de Docker** en cada push.
 
