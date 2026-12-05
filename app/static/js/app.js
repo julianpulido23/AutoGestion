@@ -852,20 +852,14 @@
   function vistaLogin() {
     $('#app').innerHTML = `
       <div class="login">
-        <div class="login-side">
-          <div class="brand" style="padding:0"><div class="brand-tile"><img src="img/logo-icono.png" alt="AutoGestión"></div><div><div class="brand-name">AutoGestión</div><div class="brand-sub">CONTROL DE TALLER</div></div></div>
-          <h1>Gestión integral del taller automotriz</h1>
-          <p>Clientes, órdenes de servicio, inventario con descuento automático y avisos al cliente en una sola fuente de información.</p>
-        </div>
         <div class="login-form-wrap">
           <form class="login-form" id="f-login">
             <img src="img/logo-autogestion.jpg" alt="AutoGestión">
             <h2>Iniciar sesión</h2>
             <p class="page-sub">Ingrese con su cuenta del taller.</p>
-            <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="username" placeholder="admin@autogestion.com"></div>
+            <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="username" placeholder="usuario@taller.com"></div>
             <div class="field"><label>Contraseña</label><input name="clave" type="password" required autocomplete="current-password" placeholder="••••••••"></div>
             <button class="btn btn-primary btn-lg" style="width:100%" type="submit">Ingresar</button>
-            <div class="login-demo"><b>Cuentas de demostración</b><br>Propietario: admin@autogestion.com · Admin123*<br>Mecánico: mecanico@autogestion.com · Mecanico123*</div>
           </form>
         </div>
       </div>`;

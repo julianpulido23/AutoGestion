@@ -358,7 +358,7 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .toast svg { width: 13px; height: 13px; }
 
 /* Login */
-.login { min-height: 100vh; display: grid; grid-template-columns: minmax(280px, 32%) 1fr; }
+.login { min-height: 100vh; display: grid; grid-template-columns: 1fr; background: #fff; }
 .login-side { background: linear-gradient(160deg, var(--navy-900), var(--navy-700)); color: #fff; padding: 36px; display: flex; flex-direction: column; }
 .login-side h1 { font-family: var(--font-head); font-weight: 900; font-size: 25px; margin: auto 0 10px; letter-spacing: -.5px; }
 .login-side p { color: #b3c0d2; font-size: 12px; line-height: 1.6; max-width: 380px; margin: 0 0 auto; }
