@@ -65,3 +65,20 @@ def test_recuperar_sinCuenta_laCrea(client):
     r = client.post("/api/v1/auth/recuperar", json={"documento": "88.214.567", "placa": "jpt 519", "clave": "Carlos2026"})
     assert r.status_code == 200 and r.get_json()["creada"]
     assert client.post("/api/v1/auth/login", json={"correo": "jpt519", "clave": "Carlos2026"}).status_code == 200
+
+
+def test_postgres_se_reconecta_si_la_conexion_se_cierra():
+    import os
+    import pytest
+    url = os.environ.get("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Sin PostgreSQL de prueba")
+    from app.persistence.db import Database
+    db = Database(":memory:", url)
+    assert db.one("SELECT 1 AS n")["n"] == 1
+    otra = Database(":memory:", url)
+    pid = db.one("SELECT pg_backend_pid() AS p")["p"]
+    otra.one("SELECT pg_terminate_backend(?) AS ok", (pid,))
+    assert db.one("SELECT 2 AS n")["n"] == 2
+    db.conn.close()
+    assert db.one("SELECT 3 AS n")["n"] == 3

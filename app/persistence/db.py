@@ -167,16 +167,42 @@ class Database:
         self.lock = threading.RLock()
         self._en_tx = 0
         self.postgres = bool(url)
+        self._url = url
         if self.postgres:
-            import psycopg
-            from psycopg.rows import dict_row
-            self.conn = psycopg.connect(url, autocommit=True, row_factory=dict_row)
+            self._conectar_pg()
         else:
             if ruta != ":memory:":
                 Path(ruta).parent.mkdir(parents=True, exist_ok=True)
             self.conn = sqlite3.connect(ruta, check_same_thread=False, isolation_level=None)
             self.conn.row_factory = sqlite3.Row
             self.conn.execute("PRAGMA foreign_keys = ON")
+
+    def _conectar_pg(self):
+        import psycopg
+        from psycopg.rows import dict_row
+        # keepalives: Neon y otros servicios cortan conexiones inactivas.
+        self.conn = psycopg.connect(self._url, autocommit=True, row_factory=dict_row,
+                                    keepalives=1, keepalives_idle=30, keepalives_interval=10, keepalives_count=3)
+
+    def _run(self, sql, params=()):
+        """Ejecuta una sentencia. En PostgreSQL, si la conexión se cerró (por ejemplo, la base
+        gratuita se suspendió por inactividad) se reconecta y se intenta una vez más."""
+        if not self.postgres:
+            return self.conn.execute(sql, params)
+        import psycopg
+        if self.conn.closed and self._en_tx == 0:
+            self._conectar_pg()
+        try:
+            return self.conn.execute(sql, params)
+        except psycopg.OperationalError:
+            if self._en_tx:
+                raise
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            self._conectar_pg()
+            return self.conn.execute(sql, params)
 
     def _sql(self, sql):
         return sql.replace("?", "%s") if self.postgres else sql
@@ -186,7 +212,7 @@ class Database:
             with self.lock:
                 for stmt in ESQUEMA_PG.split(";"):
                     if stmt.strip():
-                        self.conn.execute(stmt)
+                        self._run(stmt)
         else:
             self.conn.executescript(ESQUEMA)
         for tabla, columna, tipo in MIGRACIONES:
@@ -199,7 +225,7 @@ class Database:
 
     def query(self, sql, params=()):
         with self.lock:
-            return [dict(r) for r in self.conn.execute(self._sql(sql), params).fetchall()]
+            return [dict(r) for r in self._run(self._sql(sql), params).fetchall()]
 
     def one(self, sql, params=()):
         filas = self.query(sql, params)
@@ -210,7 +236,7 @@ class Database:
             if self.postgres:
                 es_insert = sql.lstrip().upper().startswith("INSERT")
                 con_id = es_insert and not any(f"INTO {t}" in sql for t in SIN_ID)
-                cur = self.conn.execute(self._sql(sql) + (" RETURNING id" if con_id else ""), params)
+                cur = self._run(self._sql(sql) + (" RETURNING id" if con_id else ""), params)
                 return cur.fetchone()["id"] if con_id else None
             cur = self.conn.execute(sql, params)
             return cur.lastrowid
@@ -222,7 +248,11 @@ class Database:
             def __enter__(self):
                 db.lock.acquire()
                 if db._en_tx == 0:
-                    db.conn.execute("BEGIN")
+                    try:
+                        db._run("BEGIN")
+                    except Exception:
+                        db.lock.release()
+                        raise
                 db._en_tx += 1
                 return db
 

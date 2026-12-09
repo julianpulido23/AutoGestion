@@ -119,7 +119,7 @@ docker compose up -d --build
 pytest -v
 ```
 
-Las 67 pruebas automatizadas incluyen las tres del póster:
+Las 68 pruebas automatizadas incluyen las tres del póster:
 
 | Prueba del póster | Archivo | Resultado esperado |
 |---|---|---|
