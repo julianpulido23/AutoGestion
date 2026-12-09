@@ -24,6 +24,7 @@ class AuthService:
         self.horas = horas
         self.clientes = clientes
         self.vehiculos = vehiculos
+        self.registro_clientes = None  # ClienteService: permite crear la cuenta a un cliente nuevo
 
     def _token(self, u):
         ahora = datetime.now(timezone.utc)
@@ -98,6 +99,10 @@ class AuthService:
         return clave
 
     def registrar_cliente(self, datos):
+        doc = normalizar_documento(datos.get("documento", ""))
+        nuevo = self.registro_clientes and doc and self.clientes and not self.clientes.por_documento(doc)
+        if nuevo:
+            return self._registrar_cliente_nuevo(datos)
         c = self._cliente_verificado(datos)
         existente = self.usuarios.por_cliente(c.id)
         if existente:
@@ -108,6 +113,25 @@ class AuthService:
             raise DuplicadoError("Ese correo ya tiene una cuenta. Inicie sesión o use otro correo.")
         clave = self._validar_clave(datos.get("clave"))
         uid = self.usuarios.crear(c.nombre, correo, _hash(clave), ROL_CLIENTE, c.id)
+        u = self.usuarios.por_id(uid)
+        return self._token(u), self.publico(u)
+
+    def _registrar_cliente_nuevo(self, datos):
+        """Primera vez: se registra al cliente con su carro y se le crea la cuenta, todo junto."""
+        faltan = [k for k, n in (("nombre", "nombre"), ("telefono", "celular"), ("marca", "marca"),
+                                 ("modelo", "modelo"), ("anio", "año")) if not str(datos.get(k, "")).strip()]
+        if faltan:
+            raise DatoInvalidoError("Es su primera vez en el taller: complete también " + ", ".join(
+                dict((("nombre", "su nombre"), ("telefono", "su celular"), ("marca", "la marca"),
+                      ("modelo", "el modelo"), ("anio", "el año"))).get(k, k) for k in faltan) + ".")
+        correo = validar_correo(datos.get("correo"))
+        if self.usuarios.por_correo(correo):
+            raise DuplicadoError("Ese correo ya tiene una cuenta. Inicie sesión o use otro correo.")
+        clave = self._validar_clave(datos.get("clave"))
+        with self.registro_clientes.db.transaccion():
+            ficha = self.registro_clientes.registrar({**datos, "correo": correo})
+            c = self.clientes.por_id(ficha["id"])
+            uid = self.usuarios.crear(c.nombre, correo, _hash(clave), ROL_CLIENTE, c.id)
         u = self.usuarios.por_id(uid)
         return self._token(u), self.publico(u)
 

@@ -36,6 +36,7 @@ class Contenedor:
                                     registro_clientes=self.clientes)
         self.compras = CompraService(R.ProveedorRepositorio(self.db), R.CompraRepositorio(self.db), self.inventario, self.db)
         self.auth = AuthService(R.UsuarioRepositorio(self.db), config["SECRET_KEY"], config.get("JWT_HORAS", 8), clientes, vehiculos)
+        self.auth.registro_clientes = self.clientes
         self.citas = CitaService(self.db, clientes, vehiculos, self.clientes, self.ordenes, self.auth, self.notificaciones)
         self.portal = PortalService(self.db, clientes, vehiculos, ordenes, self.inventario, self.notificaciones)
         self.reportes = ReporteService(ordenes, self.inventario, self.compras)

@@ -1432,7 +1432,7 @@
   function vistaLogin(modo = 'entrar') {
     const T = {
       entrar: ['Iniciar sesión', 'Personal del taller: ingrese con su correo. Clientes: con su correo, la placa de su carro o su cédula.'],
-      crear: ['Crear cuenta de cliente', 'Vea cómo van las órdenes de todos sus carros, pida cotizaciones y descargue sus facturas. Use el documento y una placa que ya haya registrado en el taller.'],
+      crear: ['Crear cuenta de cliente', 'Vea cómo van las órdenes de todos sus carros, pida cotizaciones y descargue sus facturas. Si ya vino al taller, basta con su cédula y la placa.'],
       recuperar: ['Recuperar contraseña', 'Confirme su documento y la placa de su vehículo y escriba una contraseña nueva.'],
       consultar: ['Consultar orden', 'Escriba la placa de su carro para ver en qué va.'],
       agendar: ['Agendar cita de revisión', 'Déjenos sus datos, los del carro y lo que necesita, y elija el día y la hora.'],
@@ -1446,7 +1446,14 @@
       crear: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
         <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
         <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="email" placeholder="usted@correo.com"></div>
-        ${claves(false)}<p class="login-help">¿Aún no ha traído su carro al taller? Use “Agendar cita” y ahí mismo crea su cuenta.</p>`,
+        ${claves(false)}
+        <details class="login-nuevo" ${S.crearNuevo ? 'open' : ''}><summary>¿Es su primera vez en el taller? Complete también estos datos</summary>
+          <div class="field"><label>Nombre completo</label><input name="nombre" placeholder="Ej.: Laura Méndez"></div>
+          <div class="field"><label>Celular</label><input name="telefono" inputmode="tel" maxlength="16" placeholder="300 555 0184"></div>
+          <div class="field"><label>Marca del carro</label><input name="marca" placeholder="Ej.: Chevrolet"></div>
+          <div class="field"><label>Modelo</label><input name="modelo" placeholder="Ej.: Spark GT"></div>
+          <div class="field"><label>Año</label><input name="anio" type="number" min="1950" max="2030" placeholder="2020"></div>
+        </details>`,
       recuperar: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
         <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
         ${claves(true)}<p class="login-help">¿Es personal del taller? Pídale al administrador que le cambie la contraseña.</p>`,
@@ -1495,12 +1502,17 @@
       e.preventDefault();
       const d = datosForm(e.target);
       if (d.clave2 !== undefined && d.clave !== d.clave2) { formError(e.target, 'Las contraseñas no coinciden.'); return; }
+      if (modo === 'crear') ['nombre', 'telefono', 'marca', 'modelo', 'anio'].forEach((k) => { if (!String(d[k] || '').trim()) delete d[k]; });
       const malo = Validar.revisar(d, { nombre: 'nombre', documento: 'cedula', telefono: 'celular', ...(modo === 'entrar' ? {} : { correo: 'correo' }) });
       if (malo) { formError(e.target, malo); return; }
       if (d.clave && modo !== 'entrar' && d.clave.trim().length < 8) { formError(e.target, 'La contraseña debe tener mínimo 8 caracteres.'); return; }
       try {
         if (modo === 'entrar') S.usuario = await Api.login(d.correo, d.clave);
-        else if (modo === 'crear') S.usuario = await Api.registro({ documento: d.documento, placa: d.placa, correo: d.correo, clave: d.clave });
+        else if (modo === 'crear') {
+          const extra = {};
+          ['nombre', 'telefono', 'marca', 'modelo', 'anio'].forEach((k) => { if (String(d[k] || '').trim()) extra[k] = d[k]; });
+          S.usuario = await Api.registro({ documento: d.documento, placa: d.placa, correo: d.correo, clave: d.clave, ...extra });
+        }
         else if (modo === 'recuperar') {
           const r = await Api.post('/auth/recuperar', { documento: d.documento, placa: d.placa, clave: d.clave });
           vistaLogin('entrar'); $('[name=correo]').value = r.correo; toast(r.creada ? `Cuenta creada con el correo ${r.correo}. Ya puede ingresar.` : 'Contraseña actualizada. Ya puede ingresar.'); return;
@@ -1528,6 +1540,7 @@
         await iniciarApp();
       } catch (err) {
         if (modo === 'consultar') $('#consulta-res').innerHTML = '';
+        if (modo === 'crear' && /primera vez/.test(err.message)) { const det = $('.login-nuevo', e.target); if (det) det.open = true; }
         formError(e.target, err.message);
       }
     };

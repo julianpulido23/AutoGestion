@@ -82,3 +82,17 @@ def test_postgres_se_reconecta_si_la_conexion_se_cierra():
     assert db.one("SELECT 2 AS n")["n"] == 2
     db.conn.close()
     assert db.one("SELECT 3 AS n")["n"] == 3
+
+
+def test_crear_cuenta_cliente_nuevo_sin_haber_venido_al_taller(client):
+    base = {"documento": "1.098.765.432", "placa": "xyz 987", "correo": "Nueva.Clienta@Gmail.com",
+            "clave": "Clave1234"}
+    r = client.post("/api/v1/auth/registro", json=base)
+    assert r.status_code == 400 and "primera vez" in r.get_json()["mensaje"]
+    r = client.post("/api/v1/auth/registro", json={**base, "nombre": "Salomé Prueba", "telefono": "3015550000",
+                                                   "marca": "Mazda", "modelo": "2", "anio": "2019"})
+    assert r.status_code == 201, r.get_json()
+    assert r.get_json()["usuario"]["rol"] == "Cliente"
+    for ident in ("nueva.clienta@gmail.com", "XYZ-987", "1098765432"):
+        r = client.post("/api/v1/auth/login", json={"correo": ident, "clave": "Clave1234"})
+        assert r.status_code == 200, (ident, r.get_json())
