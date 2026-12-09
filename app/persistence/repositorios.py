@@ -1,3 +1,4 @@
+import re
 """Repositorios: única capa que conoce SQL. Los servicios dependen de ellos, no de sqlite (DIP)."""
 from ..services.reloj import ahora
 from ..domain.modelos import Cliente, Vehiculo, Repuesto, OrdenDeServicio, DetalleConsumo, ServicioOrden, Proveedor
@@ -15,7 +16,15 @@ class ClienteRepositorio:
         return Cliente(**r) if r else None
 
     def por_documento(self, doc):
-        r = self.db.one("SELECT * FROM clientes WHERE documento=?", (doc,))
+        """Busca sin importar puntos, espacios o guiones en el documento guardado o escrito."""
+        from ..domain.validaciones import normalizar_documento
+        r = self.db.one("SELECT * FROM clientes WHERE REPLACE(REPLACE(REPLACE(documento,'.',''),' ',''),'-','')=?",
+                        (normalizar_documento(doc),))
+        return Cliente(**r) if r else None
+
+    def por_correo(self, correo):
+        from ..domain.validaciones import normalizar_correo
+        r = self.db.one("SELECT * FROM clientes WHERE LOWER(TRIM(correo))=? ORDER BY id LIMIT 1", (normalizar_correo(correo),))
         return Cliente(**r) if r else None
 
     def crear(self, c: Cliente) -> int:
@@ -231,7 +240,8 @@ class UsuarioRepositorio:
         self.db = db
 
     def por_correo(self, correo):
-        return self.db.one("SELECT * FROM usuarios WHERE correo=?", (correo.lower().strip(),))
+        from ..domain.validaciones import normalizar_correo
+        return self.db.one("SELECT * FROM usuarios WHERE LOWER(TRIM(correo))=?", (normalizar_correo(correo),))
 
     def por_id(self, uid):
         return self.db.one("SELECT * FROM usuarios WHERE id=?", (uid,))
@@ -241,7 +251,7 @@ class UsuarioRepositorio:
 
     def crear(self, nombre, correo, password_hash, rol, cliente_id=None):
         return self.db.execute("INSERT INTO usuarios(nombre, correo, password_hash, rol, cliente_id) VALUES (?,?,?,?,?)",
-                               (nombre, correo.lower().strip(), password_hash, rol, cliente_id))
+                               (nombre, re.sub(r"\s", "", correo).lower(), password_hash, rol, cliente_id))
 
     def cambiar_clave(self, uid, password_hash):
         self.db.execute("UPDATE usuarios SET password_hash=? WHERE id=?", (password_hash, uid))

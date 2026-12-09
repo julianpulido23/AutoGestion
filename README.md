@@ -61,13 +61,18 @@ Transversal:  Seguridad (bcrypt · HTTPS/TLS 1.2+)  ·  Mensajería asíncrona (
 
 - **Stack:** Python 3.11 + Flask (backend), PostgreSQL en producción y SQLite en desarrollo (base de datos), y HTML5 + CSS + JavaScript (frontend web y móvil).
 - **Inyección de dependencias:** `app/contenedor.py` arma los servicios. Los servicios dependen de repositorios, no de SQL (DIP).
-- **Puerto de notificación:** `INotificadorService` tiene dos adaptadores: `NotificadorPantalla` (el MVP) y `NotificadorSmsWhatsApp`, que es asíncrono y está listo para conectarse a un proveedor.
+- **Puerto de notificación:** `INotificadorService` tiene dos adaptadores: `NotificadorPantalla` (solo registra el aviso) y `NotificadorMultiCanal`, que es asíncrono y envía por WhatsApp y SMS (Twilio) y correo (Brevo o Gmail).
+- **Validación de datos:** `app/domain/validaciones.py` (y `app/static/js/validaciones.js` en los formularios) revisa correo, cédula colombiana (6 a 10 dígitos) y celular (10 dígitos que empiezan por 3, acepta +57).
 - **Contrato de la API:** [`docs/api/openapi.yaml`](docs/api/openapi.yaml) (OpenAPI 3.0, Nivel 2 de Richardson, JWT).
 - **Diagramas UML:** [`docs/architecture/design_diagrams.md`](docs/architecture/design_diagrams.md).
 
 ## Cómo ejecutarlo en su computador
 
-Requisito: Python 3.11 o superior.
+**Paso a paso para Windows con Visual Studio Code y PostgreSQL:** [`docs/GUIA_VSCODE_POSTGRESQL.md`](docs/GUIA_VSCODE_POSTGRESQL.md).
+La conexión se configura en un archivo `.env` (copie `.env.example`). El script de las tablas está en
+[`docs/database/esquema_postgresql.sql`](docs/database/esquema_postgresql.sql), aunque la app las crea sola.
+
+Versión corta (requisito: Python 3.11 o superior):
 
 ```bash
 # 1. Instalar dependencias
@@ -114,7 +119,7 @@ docker compose up -d --build
 pytest -v
 ```
 
-Las 43 pruebas automatizadas incluyen las tres del póster:
+Las 67 pruebas automatizadas incluyen las tres del póster:
 
 | Prueba del póster | Archivo | Resultado esperado |
 |---|---|---|
@@ -122,7 +127,7 @@ Las 43 pruebas automatizadas incluyen las tres del póster:
 | Inventario, stock insuficiente: `descontarStock_cantidadInsuficiente` | `tests/test_inventario.py` | Lanza una **excepción** y no deja saldos negativos |
 | Autenticación y HTTPS (bcrypt + JWT) | `tests/test_auth.py` | Hash bcrypt, JWT válido, 401 sin token, redirección a HTTPS con HSTS |
 
-Las demás pruebas cubren compras, facturas, reporte mensual, avisos por canal, portal del cliente y citas.
+Las demás pruebas cubren compras, facturas, reporte mensual, avisos por canal, portal del cliente, citas y validación de correo, cédula y celular.
 
 Además, el pipeline de GitHub Actions (`.github/workflows/ci.yml`) ejecuta **linter → pruebas → build de Docker** en cada push.
 

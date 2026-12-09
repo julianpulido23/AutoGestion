@@ -5,6 +5,7 @@ El costo de compra (lo que paga el taller) se guarda aparte del precio de venta 
 import re
 from .reloj import ahora
 from ..domain.modelos import Proveedor
+from ..domain.validaciones import validar_correo
 from ..domain.excepciones import DatoInvalidoError, DuplicadoError, NoEncontradoError
 
 
@@ -21,8 +22,8 @@ class CompraService:
         if not nombre:
             raise DatoInvalidoError("El nombre del proveedor es obligatorio.")
         correo = str(d.get("correo", actual.correo if actual else "")).strip()
-        if correo and "@" not in correo:
-            raise DatoInvalidoError("El correo del proveedor no es válido.")
+        if correo:
+            correo = validar_correo(correo)
         tel = re.sub(r"\D", "", str(d.get("telefono", actual.telefono if actual else "")))
         if tel and len(tel) == 10:
             tel = f"{tel[:3]} {tel[3:6]} {tel[6:]}"

@@ -1,4 +1,6 @@
 """Composición de dependencias (inyección manual: cada servicio recibe sus colaboradores)."""
+import logging
+import os
 from .persistence.db import Database
 from .persistence.seed import sembrar, sembrar_complementos
 from .persistence import repositorios as R
@@ -17,6 +19,9 @@ from .services.portal_service import PortalService
 class Contenedor:
     def __init__(self, config, notificador=None):
         self.db = Database(config["DATABASE"], config.get("DATABASE_URL"))
+        if not self.db.postgres and os.environ.get("RENDER"):
+            logging.getLogger("autogestion").warning(
+                "SIN POSTGRESQL: los datos están en SQLite temporal y se borran al reiniciar. Configure DATABASE_URL.")
         self.db.crear_esquema()
         if config.get("SEED_DEMO", True) and self.db.vacia():
             sembrar(self.db)

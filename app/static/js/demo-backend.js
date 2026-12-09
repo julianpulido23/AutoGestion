@@ -121,8 +121,8 @@
   function proveedorDesde(d, actual = {}) {
     const nombre = String(d.nombre ?? actual.nombre ?? '').trim();
     if (!nombre) err(400, 'dato_invalido', 'El nombre del proveedor es obligatorio.');
-    const correo = String(d.correo ?? actual.correo ?? '').trim();
-    if (correo && !correo.includes('@')) err(400, 'dato_invalido', 'El correo del proveedor no es válido.');
+    let correo = String(d.correo ?? actual.correo ?? '').trim();
+    if (correo) { try { correo = Validar.correo(correo); } catch (e) { err(400, 'dato_invalido', e.message); } }
     let tel = String(d.telefono ?? actual.telefono ?? '').replace(/\D/g, '');
     if (tel.length === 10) tel = `${tel.slice(0, 3)} ${tel.slice(3, 6)} ${tel.slice(6)}`;
     return { nombre, nit: String(d.nit ?? actual.nit ?? '').trim(), telefono: tel, correo, direccion: String(d.direccion ?? actual.direccion ?? '').trim() };
@@ -175,16 +175,15 @@
     const req = ['documento', 'nombre', 'telefono', 'correo', 'placa', 'marca', 'modelo', 'anio'];
     const faltan = req.filter((k) => !String(d[k] ?? '').trim());
     if (faltan.length) err(400, 'dato_invalido', 'Campos obligatorios vacíos: ' + faltan.join(', '));
-    const tel = String(d.telefono).replace(/\D/g, '');
-    if (tel.length !== 10) err(400, 'dato_invalido', 'El teléfono debe tener exactamente 10 dígitos.');
-    if (!String(d.correo).includes('@')) err(400, 'dato_invalido', 'El correo electrónico no es válido.');
+    const malo = Validar.revisar(d = { ...d }, { documento: 'cedula', telefono: 'celular', correo: 'correo', nombre: 'nombre' });
+    if (malo) err(400, 'dato_invalido', malo);
     const placa = normalizarPlaca(d.placa);
     if (!/^[A-Z]{3}-?\d{2}[A-Z0-9]$/.test(placa)) err(400, 'dato_invalido', 'La placa debe tener el formato ABC-123.');
     const anio = Number(d.anio);
     if (!Number.isInteger(anio) || anio < 1950 || anio > 2030) err(400, 'dato_invalido', 'El año del vehículo no es válido.');
-    if (db.clientes.some((c) => c.documento === String(d.documento).trim())) err(409, 'duplicado', 'Error: El documento ya corresponde a un cliente activo');
+    if (db.clientes.some((c) => c.documento === d.documento)) err(409, 'duplicado', 'Error: El documento ya corresponde a un cliente activo');
     if (db.vehiculos.some((v) => v.placa === placa)) err(409, 'duplicado', `La placa ${placa} ya está registrada.`);
-    const c = { id: ++db.seq.cliente, documento: String(d.documento).trim(), nombre: d.nombre.trim(), telefono: `${tel.slice(0, 3)} ${tel.slice(3, 6)} ${tel.slice(6)}`, correo: d.correo.trim(), firma: d.firma || null, firma_fecha: d.firma ? ahora() : null, creado: ahora() };
+    const c = { id: ++db.seq.cliente, documento: d.documento, nombre: d.nombre, telefono: d.telefono, correo: d.correo, firma: d.firma || null, firma_fecha: d.firma ? ahora() : null, creado: ahora() };
     db.clientes.push(c);
     db.vehiculos.push({ placa, marca: d.marca.trim(), modelo: d.modelo.trim(), anio, color: (d.color || '').trim(), cliente_id: c.id });
     return c;

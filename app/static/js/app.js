@@ -122,7 +122,7 @@
             </div>
           </div>
         </header>
-        <main class="content">${contenido}</main>
+        <main class="content">${Api.salud?.aviso ? `<div class="db-warn">${icon('warn')}<span><b>Atención:</b> ${esc(Api.salud.aviso)}</span></div>` : ''}${contenido}</main>
         <div class="footer-note">AutoGestión · Prototipo académico interactivo · ${Api.modo === 'demo' ? 'Datos de demostración guardados en este navegador.' : 'Datos guardados en el servidor del taller.'}</div>
       </div>`;
   }
@@ -569,8 +569,8 @@
           <button type="button" data-modo="registrado" class="${modo === 'registrado' ? 'on' : ''}" ${vs.length ? '' : 'disabled'}>${icon('user')}Cliente ya registrado</button></div></div>
         <div class="form-grid full" id="cli-nuevo" style="gap:inherit" ${modo === 'nuevo' ? '' : 'hidden'}>
           <div class="field"><label>Nombre del cliente *</label><input name="c_nombre" placeholder="Ej.: Laura Méndez"></div>
-          <div class="field"><label>Documento *</label><input name="c_documento" inputmode="numeric" placeholder="Ej.: 1090456123"></div>
-          <div class="field"><label>Teléfono móvil *</label><input name="c_telefono" inputmode="tel" placeholder="300 555 0184"><div class="hint">10 dígitos: WhatsApp y SMS de avisos.</div></div>
+          <div class="field"><label>Cédula *</label><input name="c_documento" inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
+          <div class="field"><label>Celular *</label><input name="c_telefono" inputmode="tel" maxlength="16" placeholder="300 555 0184"><div class="hint">10 dígitos, empieza por 3. Aquí llegan WhatsApp y SMS.</div></div>
           <div class="field"><label>Correo *</label><input name="c_correo" type="email" placeholder="cliente@email.com"></div>
           <div class="field"><label>Placa *</label><input name="c_placa" placeholder="ABC-123" style="text-transform:uppercase"></div>
           <div class="field"><label>Marca *</label><input name="c_marca" placeholder="Ej.: Chevrolet"></div>
@@ -615,6 +615,8 @@
       const d = datosForm(e.target);
       const body = { estado: d.estado, diagnostico: d.diagnostico, tareas: d.tareas };
       if (modo === 'nuevo') {
+        const malo = Validar.revisar(d, { c_nombre: 'nombre', c_documento: 'cedula', c_telefono: 'celular', c_correo: 'correo' });
+        if (malo) { formError(e.target, malo); return; }
         body.cliente_nuevo = { nombre: d.c_nombre, documento: d.c_documento, telefono: d.c_telefono, correo: d.c_correo, placa: d.c_placa, marca: d.c_marca, modelo: d.c_modelo, anio: d.c_anio };
       } else {
         if (!d.placa) { formError(e.target, 'Seleccione el vehículo del cliente.'); return; }
@@ -731,8 +733,8 @@
       cuerpo: `<form id="f-cli" class="form-grid">
         <div class="section-label full">Datos del cliente</div>
         <div class="field"><label>Nombre completo *</label><input name="nombre" required placeholder="Ej.: Laura Méndez"></div>
-        <div class="field"><label>Documento de identidad *</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
-        <div class="field"><label>Teléfono móvil *</label><input name="telefono" required inputmode="tel" placeholder="300 555 0184"><div class="hint">10 dígitos. Aquí llegan los avisos de estado.</div></div>
+        <div class="field"><label>Cédula *</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
+        <div class="field"><label>Celular *</label><input name="telefono" required inputmode="tel" maxlength="16" placeholder="300 555 0184"><div class="hint">10 dígitos, empieza por 3. Aquí llegan los avisos de estado.</div></div>
         <div class="field"><label>Correo electrónico *</label><input name="correo" type="email" required placeholder="cliente@email.com"></div>
         <div class="section-label full">Vehículo</div>
         <div class="field"><label>Placa *</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
@@ -751,6 +753,8 @@
       e.preventDefault();
       const conOrden = e.submitter?.dataset.luego === 'orden';
       const d = datosForm(e.target);
+      const malo = Validar.revisar(d, { nombre: 'nombre', documento: 'cedula', telefono: 'celular', correo: 'correo' });
+      if (malo) { formError(e.target, malo); return; }
       d.firma = pad.dataUrl();
       try {
         const c = await Api.post('/clientes', d);
@@ -1427,7 +1431,7 @@
 
   function vistaLogin(modo = 'entrar') {
     const T = {
-      entrar: ['Iniciar sesión', 'Personal del taller: ingrese con su correo. Clientes: con su correo o la placa de su carro.'],
+      entrar: ['Iniciar sesión', 'Personal del taller: ingrese con su correo. Clientes: con su correo, la placa de su carro o su cédula.'],
       crear: ['Crear cuenta de cliente', 'Vea cómo van las órdenes de todos sus carros, pida cotizaciones y descargue sus facturas. Use el documento y una placa que ya haya registrado en el taller.'],
       recuperar: ['Recuperar contraseña', 'Confirme su documento y la placa de su vehículo y escriba una contraseña nueva.'],
       consultar: ['Consultar orden', 'Escriba la placa de su carro para ver en qué va.'],
@@ -1436,22 +1440,22 @@
     const claves = (nueva) => `<div class="field"><label>${nueva ? 'Contraseña nueva' : 'Contraseña'}</label><input name="clave" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
         <div class="field"><label>Repita la contraseña</label><input name="clave2" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••"></div>`;
     const campos = {
-      entrar: `<div class="field"><label>Correo o placa</label><input name="correo" required autocomplete="username" placeholder="usuario@correo.com o ABC-123"></div>
+      entrar: `<div class="field"><label>Correo, placa o cédula</label><input name="correo" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="usuario@correo.com, ABC-123 o cédula"></div>
         <div class="field"><label>Contraseña</label><input name="clave" type="password" required autocomplete="current-password" placeholder="••••••••"></div>
         <div class="login-forgot"><button type="button" class="link" data-login="recuperar">¿Olvidaste tu contraseña?</button></div>`,
-      crear: `<div class="field"><label>Documento de identidad</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
+      crear: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
         <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
         <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="email" placeholder="usted@correo.com"></div>
         ${claves(false)}<p class="login-help">¿Aún no ha traído su carro al taller? Use “Agendar cita” y ahí mismo crea su cuenta.</p>`,
-      recuperar: `<div class="field"><label>Documento de identidad</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
+      recuperar: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
         <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
         ${claves(true)}<p class="login-help">¿Es personal del taller? Pídale al administrador que le cambie la contraseña.</p>`,
       consultar: `<div class="field"><label>Placa del carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div><div id="consulta-res"></div>`,
       agendar: `<div class="form-grid">
           <div class="section-label full">Sus datos</div>
           <div class="field"><label>Nombre completo *</label><input name="nombre" required placeholder="Ej.: Laura Méndez"></div>
-          <div class="field"><label>Documento *</label><input name="documento" required inputmode="numeric" placeholder="Ej.: 1090456123"></div>
-          <div class="field"><label>Teléfono móvil *</label><input name="telefono" required inputmode="tel" placeholder="300 555 0184"></div>
+          <div class="field"><label>Cédula *</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
+          <div class="field"><label>Celular *</label><input name="telefono" required inputmode="tel" maxlength="16" placeholder="300 555 0184"></div>
           <div class="field"><label>Correo *</label><input name="correo" type="email" required placeholder="usted@correo.com"></div>
           <div class="section-label full">Su carro</div>${CAMPOS_CARRO}
           <div class="field full"><label>¿Qué necesita el carro? *</label><textarea name="motivo" required placeholder="Ej.: Suena al frenar y quiero una revisión general"></textarea></div>
@@ -1491,12 +1495,15 @@
       e.preventDefault();
       const d = datosForm(e.target);
       if (d.clave2 !== undefined && d.clave !== d.clave2) { formError(e.target, 'Las contraseñas no coinciden.'); return; }
+      const malo = Validar.revisar(d, { nombre: 'nombre', documento: 'cedula', telefono: 'celular', ...(modo === 'entrar' ? {} : { correo: 'correo' }) });
+      if (malo) { formError(e.target, malo); return; }
+      if (d.clave && modo !== 'entrar' && d.clave.trim().length < 8) { formError(e.target, 'La contraseña debe tener mínimo 8 caracteres.'); return; }
       try {
         if (modo === 'entrar') S.usuario = await Api.login(d.correo, d.clave);
         else if (modo === 'crear') S.usuario = await Api.registro({ documento: d.documento, placa: d.placa, correo: d.correo, clave: d.clave });
         else if (modo === 'recuperar') {
           const r = await Api.post('/auth/recuperar', { documento: d.documento, placa: d.placa, clave: d.clave });
-          vistaLogin('entrar'); $('[name=correo]').value = r.correo; toast('Contraseña actualizada. Ya puede ingresar.'); return;
+          vistaLogin('entrar'); $('[name=correo]').value = r.correo; toast(r.creada ? `Cuenta creada con el correo ${r.correo}. Ya puede ingresar.` : 'Contraseña actualizada. Ya puede ingresar.'); return;
         } else if (modo === 'consultar') {
           const r = await Api.get(`/consulta/${encodeURIComponent(d.placa.trim())}`);
           $('.form-error', e.target)?.remove();
@@ -1509,6 +1516,7 @@
         } else if (modo === 'agendar') {
           if (!d.fecha || !d.hora) { formError(e.target, 'Elija el día y la hora de la cita.'); return; }
           const c = await Api.agendar(d);
+          if (c.aviso) toast(c.aviso);
           if (c.usuario) { S.usuario = c.usuario; toast(`Cita agendada para el ${fecha(c.fecha, false)} a las ${c.hora}.`); await iniciarApp(); return; }
           $('#app').innerHTML = `<div class="login"><div class="login-form-wrap"><div class="login-form" style="text-align:center">
             <img src="img/logo-autogestion.jpg" alt="AutoGestión" class="small"><div class="ok-circle">${icon('check')}</div>

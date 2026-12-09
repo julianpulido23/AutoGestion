@@ -4,6 +4,7 @@ const Api = (() => {
   const BASE = 'api/v1';
   const TOKEN_KEY = 'autogestion-token';
   let modo = null; // 'servidor' | 'demo'
+  let salud = null;
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { sessionStorage.setItem(k, v); } catch (e) { /* almacenamiento no disponible */ } },
     del(k) { try { sessionStorage.removeItem(k); } catch (e) { /* almacenamiento no disponible */ } } };
@@ -20,6 +21,7 @@ const Api = (() => {
       const r = await fetch(`${BASE}/health`, { signal: ctrl.signal, headers: { Accept: 'application/json' } });
       clearTimeout(t);
       const j = r.ok ? await r.json() : null;
+      salud = j;
       modo = j && j.servicio === 'AutoGestión API' ? 'servidor' : 'demo';
     } catch (e) { modo = 'demo'; }
     return modo;
@@ -83,6 +85,7 @@ const Api = (() => {
   return {
     ApiError, detectar, login, registro, agendar, usuarioActual, cerrarSesion, descargarCsv,
     get modo() { return modo; },
+    get salud() { return salud; },
     get: (p) => request('GET', p),
     post: (p, b) => request('POST', p, b),
     put: (p, b) => request('PUT', p, b),

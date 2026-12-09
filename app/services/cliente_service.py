@@ -2,6 +2,7 @@ import re
 from .reloj import ahora
 from ..domain.modelos import Cliente, Vehiculo
 from ..domain.excepciones import DatoInvalidoError, DuplicadoError, NoEncontradoError
+from ..domain.validaciones import validar_correo, validar_cedula, validar_celular
 
 PLACA_RE = re.compile(r"^[A-Z]{3}-?\d{2}[A-Z0-9]$")
 
@@ -25,11 +26,12 @@ class ClienteService:
         faltan = [k for k in req if not str(datos.get(k, "")).strip()]
         if faltan:
             raise DatoInvalidoError("Campos obligatorios vacíos: " + ", ".join(faltan))
-        tel = re.sub(r"\D", "", datos["telefono"])
-        if len(tel) != 10:
-            raise DatoInvalidoError("El teléfono debe tener exactamente 10 dígitos.")
-        if "@" not in datos["correo"]:
-            raise DatoInvalidoError("El correo electrónico no es válido.")
+        documento = validar_cedula(datos["documento"])
+        telefono = validar_celular(datos["telefono"])
+        correo = validar_correo(datos["correo"])
+        nombre = " ".join(str(datos["nombre"]).split())
+        if len(nombre) < 3 or not re.search(r"[A-Za-zÁÉÍÓÚáéíóúÑñ]{2,}", nombre) or re.search(r"\d", nombre):
+            raise DatoInvalidoError("Escriba el nombre completo (solo letras).")
         placa = normalizar_placa(datos["placa"])
         if not PLACA_RE.match(placa):
             raise DatoInvalidoError("La placa debe tener el formato ABC-123.")
@@ -39,14 +41,13 @@ class ClienteService:
             raise DatoInvalidoError("El año del vehículo no es válido.")
         if not 1950 <= anio <= 2030:
             raise DatoInvalidoError("El año del vehículo no es válido.")
-        if self.clientes.por_documento(datos["documento"].strip()):
+        if self.clientes.por_documento(documento):
             raise DuplicadoError("Error: El documento ya corresponde a un cliente activo")
         if self.vehiculos.por_placa(placa):
             raise DuplicadoError(f"La placa {placa} ya está registrada.")
         firma = datos.get("firma") or None
         with self.db.transaccion():
-            cid = self.clientes.crear(Cliente(None, datos["documento"].strip(), datos["nombre"].strip(),
-                                              f"{tel[:3]} {tel[3:6]} {tel[6:]}", datos["correo"].strip(),
+            cid = self.clientes.crear(Cliente(None, documento, nombre, telefono, correo,
                                               firma, ahora() if firma else None))
             self.vehiculos.crear(Vehiculo(placa, datos["marca"].strip(), datos["modelo"].strip(), anio, cid,
                                           datos.get("color", "").strip()))

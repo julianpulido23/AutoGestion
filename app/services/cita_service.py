@@ -8,6 +8,7 @@ from .reloj import ahora
 from .cliente_service import normalizar_placa, PLACA_RE
 from ..domain.modelos import Vehiculo
 from ..domain.excepciones import DatoInvalidoError, DuplicadoError, NoEncontradoError
+from ..domain.validaciones import validar_cedula
 
 CUPOS_POR_HORA = 2
 DIAS_A_MOSTRAR = 14
@@ -71,14 +72,14 @@ class CitaService:
             raise DatoInvalidoError("Cuéntenos qué necesita su vehículo.")
         fecha, hora = str(datos.get("fecha", "")), str(datos.get("hora", ""))
         self._validar_franja(fecha, hora)
-        clave = datos.get("clave") or ""
+        clave = (datos.get("clave") or "").strip()
         if clave and len(clave) < 8:
             raise DatoInvalidoError("La contraseña debe tener mínimo 8 caracteres.")
         placa = normalizar_placa(datos.get("placa", ""))
         if not PLACA_RE.match(placa):
             raise DatoInvalidoError("La placa debe tener el formato ABC-123.")
         with self.db.transaccion():
-            cliente = self.clientes.por_documento(str(datos.get("documento", "")).strip())
+            cliente = self.clientes.por_documento(validar_cedula(datos.get("documento", "")))
             if cliente:
                 v = self.vehiculos.por_placa(placa)
                 if v and v.cliente_id != cliente.id:
@@ -92,14 +93,20 @@ class CitaService:
                 cliente = self.clientes.por_id(ficha["id"])
             cid = self.db.execute("INSERT INTO citas(cliente_id, placa, motivo, fecha, hora, estado, creado) VALUES (?,?,?,?,?,?,?)",
                                   (cliente.id, placa, motivo, fecha, hora, "Pendiente", ahora()))
-            sesion = None
-            if clave and not self.auth.usuarios.por_cliente(cliente.id):
+            sesion, aviso = None, None
+            cuenta = self.auth.usuarios.por_cliente(cliente.id)
+            if clave and cuenta:
+                aviso = (f"Usted ya tenía cuenta con el correo {cuenta['correo']}; su contraseña no cambió. "
+                         "Si no la recuerda, use “¿Olvidaste tu contraseña?”.")
+            elif clave:
                 sesion = self.auth.registrar_cliente({"documento": cliente.documento, "placa": placa,
                                                       "correo": datos.get("correo") or cliente.correo, "clave": clave})
             self.notificaciones.cita_agendada(cliente, placa, fecha, hora)
         cita = self.obtener(cid)
         if sesion:
             cita["token"], cita["usuario"] = sesion
+        if aviso:
+            cita["aviso"] = aviso
         return cita
 
     def agendar_cliente(self, cliente_id, datos):

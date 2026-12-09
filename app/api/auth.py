@@ -1,3 +1,4 @@
+import os
 from flask import jsonify, g
 from . import api_bp
 from .comun import ag, cuerpo, requiere_jwt, PROPIETARIO, MECANICO, CLIENTE
@@ -5,8 +6,12 @@ from .comun import ag, cuerpo, requiere_jwt, PROPIETARIO, MECANICO, CLIENTE
 
 @api_bp.get("/health")
 def health():
-    return jsonify(estado="ok", servicio="AutoGestión API", version="1.0.0",
-                   base_datos="postgresql" if ag().db.postgres else "sqlite")
+    postgres = ag().db.postgres
+    datos = dict(estado="ok", servicio="AutoGestión API", version="1.1.0", base_datos="postgresql" if postgres else "sqlite")
+    if not postgres and os.environ.get("RENDER"):
+        datos["aviso"] = ("Base temporal: en Render los datos se borran al reiniciar. "
+                          "Conecte PostgreSQL con la variable DATABASE_URL.")
+    return jsonify(datos)
 
 
 @api_bp.post("/auth/login")

@@ -606,3 +606,5 @@ table.tbl { width: 100%; border-collapse: collapse; }
   .login-options, .portal-grid, .cat-list { grid-template-columns: 1fr; }
   .slot-hours { grid-template-columns: repeat(3, 1fr); }
 }
+.db-warn { display: flex; gap: 10px; align-items: center; background: var(--red-50); border: 1px solid #f6c3cd; color: #9f1239; border-radius: 10px; padding: 10px 14px; margin-bottom: 16px; font-size: 11px; }
+.db-warn svg { width: 14px; height: 14px; flex-shrink: 0; }

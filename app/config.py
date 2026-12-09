@@ -5,6 +5,22 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def _cargar_env(ruta=BASE_DIR / ".env"):
+    """Lee el archivo .env (si existe) para correr el proyecto desde VS Code sin configurar nada más.
+    Las variables que ya existan en el sistema (por ejemplo en Render) tienen prioridad."""
+    if not ruta.exists():
+        return
+    for linea in ruta.read_text(encoding="utf-8-sig").splitlines():
+        linea = linea.strip()
+        if not linea or linea.startswith("#") or "=" not in linea:
+            continue
+        clave, valor = linea.split("=", 1)
+        os.environ.setdefault(clave.strip(), valor.strip().strip('"').strip("'"))
+
+
+_cargar_env()
+
+
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "cambia-esta-clave-en-produccion-minimo-32-caracteres")
     DATABASE = os.environ.get("DATABASE_PATH", str(BASE_DIR / "instance" / "autogestion.db"))

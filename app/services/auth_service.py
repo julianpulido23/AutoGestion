@@ -8,6 +8,7 @@ import re
 import bcrypt
 import jwt
 from ..domain.excepciones import NoAutorizadoError, DatoInvalidoError, DuplicadoError
+from ..domain.validaciones import normalizar_documento, validar_correo
 
 ROL_CLIENTE = "Cliente"
 
@@ -30,50 +31,79 @@ class AuthService:
                            "iat": ahora, "exp": ahora + timedelta(hours=self.horas)},
                           self.secreto, algorithm="HS256")
 
+    def _buscar_cliente(self, ident):
+        """Encuentra al cliente por placa o cédula (lo que la gente suele escribir en vez del correo)."""
+        if not self.vehiculos:
+            return None
+        placa = re.sub(r"[\s\-]", "", ident).upper()
+        if re.match(r"^[A-Z]{3}\d{2}[A-Z0-9]$", placa):
+            v = self.vehiculos.por_placa(placa[:3] + "-" + placa[3:])
+            return self.clientes.por_id(v.cliente_id) if v else None
+        doc = normalizar_documento(ident)
+        if doc.isdigit():
+            return self.clientes.por_documento(doc)
+        return None
+
+    @staticmethod
+    def _clave_ok(clave, u):
+        h = u["password_hash"].encode()
+        clave = clave or ""
+        # El celular a veces agrega un espacio al final: se acepta la clave con y sin esos espacios.
+        return any(bcrypt.checkpw(c.encode(), h) for c in dict.fromkeys([clave, clave.strip()]) if c)
+
     def login(self, correo, clave):
-        """Se entra con el correo, o (clientes) con la placa del carro y su contraseña."""
+        """Se entra con el correo; los clientes también con la placa de su carro o su cédula."""
         ident = (correo or "").strip()
-        if ident and "@" not in ident and self.vehiculos:
-            placa = re.sub(r"\s", "", ident).upper()
-            if re.match(r"^[A-Z]{3}\d{2}[A-Z0-9]$", placa):
-                placa = placa[:3] + "-" + placa[3:]
-            v = self.vehiculos.por_placa(placa)
-            u = self.usuarios.por_cliente(v.cliente_id) if v else None
-        else:
+        if not ident or not clave:
+            raise NoAutorizadoError("Escriba su correo (o placa) y su contraseña.")
+        cliente = None
+        if "@" in ident:
             u = self.usuarios.por_correo(ident)
-        if not u or not bcrypt.checkpw((clave or "").encode(), u["password_hash"].encode()):
-            raise NoAutorizadoError("Correo, placa o contraseña incorrectos.")
+            if not u and self.clientes:
+                cliente = self.clientes.por_correo(ident)
+        else:
+            cliente = self._buscar_cliente(ident)
+            u = self.usuarios.por_cliente(cliente.id) if cliente else None
+        if not u:
+            if cliente:
+                raise NoAutorizadoError("Sus datos están registrados en el taller, pero todavía no ha creado su cuenta. "
+                                        "Use “Crear cuenta” con su cédula y la placa de su carro.")
+            raise NoAutorizadoError("No encontramos una cuenta con ese correo, placa o cédula. Revise que esté bien escrito.")
+        if not self._clave_ok(clave, u):
+            raise NoAutorizadoError("La contraseña no es correcta. Si no la recuerda, use “¿Olvidaste tu contraseña?”.")
         return self._token(u), self.publico(u)
 
     def _cliente_verificado(self, datos):
         """El cliente demuestra que es dueño: su documento y la placa de su vehículo deben coincidir."""
-        doc = str(datos.get("documento", "")).strip()
-        placa = re.sub(r"\s", "", str(datos.get("placa", ""))).upper()
+        doc = normalizar_documento(datos.get("documento", ""))
+        placa = re.sub(r"[\s\-]", "", str(datos.get("placa", ""))).upper()
         if re.match(r"^[A-Z]{3}\d{2}[A-Z0-9]$", placa):
             placa = placa[:3] + "-" + placa[3:]
         if not doc or not placa:
-            raise DatoInvalidoError("Escriba su documento y la placa de su vehículo.")
+            raise DatoInvalidoError("Escriba su cédula y la placa de su vehículo.")
         c = self.clientes.por_documento(doc)
+        if not c:
+            raise NoAutorizadoError("No encontramos un cliente con esa cédula. Si nunca ha venido al taller, use “Agendar cita”.")
         v = self.vehiculos.por_placa(placa)
-        if not c or not v or v.cliente_id != c.id:
-            raise NoAutorizadoError("El documento y la placa no coinciden con un cliente del taller. "
-                                    "Verifique los datos o pregunte en recepción.")
+        if not v or v.cliente_id != c.id:
+            raise NoAutorizadoError(f"La placa {placa} no está registrada a nombre de esa cédula. "
+                                    "Revise la placa o pregunte en recepción.")
         return c
 
     @staticmethod
     def _validar_clave(clave):
-        clave = clave or ""
+        clave = (clave or "").strip()
         if len(clave) < 8:
             raise DatoInvalidoError("La contraseña debe tener mínimo 8 caracteres.")
         return clave
 
     def registrar_cliente(self, datos):
         c = self._cliente_verificado(datos)
-        if self.usuarios.por_cliente(c.id):
-            raise DuplicadoError("Usted ya tiene una cuenta. Inicie sesión o use “¿Olvidaste tu contraseña?”.")
-        correo = str(datos.get("correo") or c.correo).strip().lower()
-        if "@" not in correo:
-            raise DatoInvalidoError("El correo electrónico no es válido.")
+        existente = self.usuarios.por_cliente(c.id)
+        if existente:
+            raise DuplicadoError(f"Usted ya tiene una cuenta con el correo {existente['correo']}. "
+                                 "Inicie sesión con ese correo o su placa, o use “¿Olvidaste tu contraseña?”.")
+        correo = validar_correo(datos.get("correo") or c.correo)
         if self.usuarios.por_correo(correo):
             raise DuplicadoError("Ese correo ya tiene una cuenta. Inicie sesión o use otro correo.")
         clave = self._validar_clave(datos.get("clave"))
@@ -82,13 +112,18 @@ class AuthService:
         return self._token(u), self.publico(u)
 
     def recuperar_clave(self, datos):
-        """Restablece la contraseña de un cliente verificando documento + placa."""
+        """Restablece la contraseña verificando cédula + placa. Si aún no tenía cuenta, se la crea."""
         c = self._cliente_verificado(datos)
+        clave = self._validar_clave(datos.get("clave"))
         u = self.usuarios.por_cliente(c.id)
         if not u:
-            raise DatoInvalidoError("Aún no tiene cuenta. Use “Crear cuenta”.")
-        self.usuarios.cambiar_clave(u["id"], _hash(self._validar_clave(datos.get("clave"))))
-        return {"ok": True, "correo": u["correo"]}
+            correo = validar_correo(c.correo)
+            if self.usuarios.por_correo(correo):
+                raise DuplicadoError("Su correo ya lo usa otra cuenta. Comuníquese con el taller.")
+            uid = self.usuarios.crear(c.nombre, correo, _hash(clave), ROL_CLIENTE, c.id)
+            return {"ok": True, "correo": self.usuarios.por_id(uid)["correo"], "creada": True}
+        self.usuarios.cambiar_clave(u["id"], _hash(clave))
+        return {"ok": True, "correo": u["correo"], "creada": False}
 
     def verificar(self, token):
         try:
