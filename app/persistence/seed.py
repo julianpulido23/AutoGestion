@@ -128,6 +128,9 @@ def sembrar_complementos(db):
     Se ejecuta una sola vez (cuando aún no hay proveedores) y solo completa lo que exista,
     así también sirve para una base que ya estaba en uso antes de esta versión.
     """
+    # Las cuentas de demostración no necesitan confirmar el correo.
+    db.execute("UPDATE usuarios SET correo_confirmado=1 WHERE correo_confirmado=0 AND (correo LIKE ? OR correo=?)",
+               ("%@autogestion.com", CLIENTE_DEMO[1]))
     if db.one("SELECT COUNT(*) AS n FROM proveedores")["n"]:
         return
     with db.transaccion():

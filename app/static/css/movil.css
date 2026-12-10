@@ -1,0 +1,238 @@
+/* Archivo generado por tools/generar_css_movil.py: no editar a mano (editar tools/movil_manual.css). */
+@media (max-width: 600px) {
+  body { font-size: 12.8px; }
+  .brand-sub { font-size: 11px; }
+  .menu-label { font-size: 11px; }
+  .nav-badge { font-size: 11px; }
+  .guide-card h4 { font-size: 12.8px; }
+  .guide-card p { font-size: 11px; }
+  .guide-card button { font-size: 11.6px; }
+  .sidebar-user .avatar { font-size: 12.2px; }
+  .sidebar-user b { font-size: 12.8px; }
+  .sidebar-user span { font-size: 11px; }
+  .crumb { font-size: 11px; }
+  .avatar { font-size: 12.8px; }
+  .top-user b { font-size: 12.8px; }
+  .top-user span { font-size: 11px; }
+  .btn { font-size: 13.4px; }
+  .btn-sm { font-size: 12.2px; }
+  .link { font-size: 12.2px; }
+  .pill-tag { font-size: 11px; }
+  .eyebrow { font-size: 12.8px; }
+  .page-sub { font-size: 12.8px; }
+  .footer-note { font-size: 11px; }
+  .card-sub { font-size: 11.6px; }
+  .stat-label { font-size: 11.6px; }
+  .stat-foot { font-size: 11px; }
+  .badge { font-size: 11px; }
+  .plate { font-size: 11px; }
+  .order-code { font-size: 12.8px; }
+  .order-meta { font-size: 11px; }
+  .row-title { font-size: 12.8px; }
+  .row-sub { font-size: 11px; }
+  .row-qty { font-size: 11px; }
+  .wide-soft { font-size: 12.8px; }
+  .bar-top { font-size: 11px; }
+  .live { font-size: 11px; }
+  .search input { font-size: 11.6px; }
+  .select { font-size: 12.2px; }
+  .tbl th { font-size: 11px; }
+  .tbl td { font-size: 11.6px; }
+  .td-strong { font-size: 12.2px; }
+  .td-sub { font-size: 11px; }
+  .act { font-size: 13.4px; }
+  .initials { font-size: 11.6px; }
+  .empty { font-size: 11.6px; }
+  .notif-title { font-size: 11.6px; }
+  .notif-msg { font-size: 11px; }
+  .notif-meta { font-size: 11px; }
+  .notif-date { font-size: 11px; }
+  .notif-btn { font-size: 11px; }
+  .modal-head p { font-size: 12.2px; }
+  .field label { font-size: 11.6px; }
+  .field input, .field select, .field textarea { font-size: 12.8px; }
+  .field .hint { font-size: 11px; }
+  .section-label { font-size: 11px; }
+  .form-error { font-size: 12.2px; }
+  .kv div span { font-size: 11px; }
+  .kv div b { font-size: 13.4px; }
+  .step { font-size: 11.6px; }
+  .sig-pad .sig-hint { font-size: 11px; }
+  .guide-step::before { font-size: 13.4px; }
+  .guide-step b { font-size: 13.4px; }
+  .guide-step p { font-size: 12.2px; }
+  .yard-state small { font-size: 11px; }
+  .taps { font-size: 11px; }
+  .toast { font-size: 12.8px; }
+  .login-demo { font-size: 12.2px; }
+  .seg button { font-size: 12.8px; }
+  .cli-card b { font-size: 13.4px; }
+  .cli-card span:not(.initials) { font-size: 11.6px; }
+  .buy-head { font-size: 11px; }
+  .buy-sub { font-size: 12.8px; }
+  .buy-total span { font-size: 13.4px; }
+  .order-totals span { font-size: 11px; }
+  .send-btn { font-size: 11px; }
+  .deliv { font-size: 11px; }
+  .money-card span { font-size: 11px; }
+  .money-card small { font-size: 11px; }
+  .doc { font-size: 13.4px; }
+  .doc-date { font-size: 12.2px; }
+  .doc-box p { font-size: 13.4px; }
+  .doc-label { font-size: 11px; }
+  .doc-party div:not(.doc-label) { font-size: 12.8px; }
+  .doc-tbl { font-size: 12.2px; }
+  .doc-tbl th { font-size: 11px; }
+  .doc-chip { font-size: 11px; }
+  .doc-totals div { font-size: 12.8px; }
+  .doc-kpis span { font-size: 11px; }
+  .doc-sign div { font-size: 11.6px; }
+  .doc-note { font-size: 11.6px; }
+  .doc-foot { font-size: 11px; }
+  .hint { font-size: 11px; }
+  .login-switch { font-size: 12.8px; }
+  .login-switch .link, .login-forgot .link { font-size: 12.8px; }
+  .login-help { font-size: 11.6px; }
+  .portal-user b { font-size: 14px; }
+  .portal-user span { font-size: 11.6px; }
+  .track-step span { font-size: 12.2px; }
+  .track-step b { font-size: 11.6px; }
+  .portal-msg { font-size: 13.4px; }
+  .login-or { font-size: 12.2px; }
+  .login-options b { font-size: 12.8px; }
+  .login-options small { font-size: 11px; }
+  .consulta-item p { font-size: 13.4px; }
+  .slot-day small { font-size: 11px; }
+  .slot-hour small { font-size: 11px; }
+  .quote-top { font-size: 13.4px; }
+  .quote-item p { font-size: 12.8px; }
+  .quote-answer b { font-size: 13.4px; }
+  .cat-item b { font-size: 12.8px; }
+  .cat-item span { font-size: 11px; }
+  .cat-item em { font-size: 12.8px; }
+  .nav-count { font-size: 11px; }
+  .db-warn { font-size: 13.4px; }
+  .login-registro { font-size: 12.8px; }
+  .login-registro .link { font-size: 12.8px; }
+  .confirm-banner { font-size: 12.8px; }
+}
+
+/* ───────────── Arreglos de diseño para el celular (360 a 600 px) ───────────── */
+@media (max-width: 600px) {
+  body { font-size: 13px; -webkit-text-size-adjust: 100%; }
+
+  /* Campos de 16 px: así el iPhone no hace zoom al tocarlos. Más altos para el dedo. */
+  input, select, textarea { font-size: 16px !important; }
+  .field input, .field select { height: 46px; border-radius: 10px; }
+  .field textarea { height: 96px; }
+  .field { margin-bottom: 4px; }
+  .field label { font-size: 13px; margin-bottom: 6px; }
+  .field .hint { font-size: 12px; }
+  .form-grid { gap: 12px; grid-template-columns: minmax(0, 1fr) !important; }
+  .form-grid > * { min-width: 0; }
+  .form-grid > .field:empty { display: none; }
+
+  /* Botones cómodos al tacto (mínimo ~44 px) */
+  .btn { height: auto; min-height: 44px; font-size: 14px; padding: 0 16px; }
+  .btn svg { width: 14px; height: 14px; }
+  .btn-sm { min-height: 38px; font-size: 13px; }
+  .btn-lg { min-height: 50px; font-size: 15px; }
+  .link { font-size: 14px; }
+  .page-actions { width: 100%; }
+  .page-actions .btn { flex: 1 1 auto; }
+
+  /* Pantalla de inicio, registro y consulta */
+  .login-form-wrap { padding: 20px 16px 32px; place-items: start center; }
+  .login-form img { width: 240px; margin-bottom: 18px; }
+  .login-form img.small { width: 170px; margin-bottom: 12px; }
+  .login-form h2 { font-size: 24px; }
+  .login-form .page-sub { font-size: 14px; margin-bottom: 18px; }
+  .login-form .field { margin-bottom: 14px; }
+  .login-forgot { margin: -2px 0 16px; }
+  .login-forgot .link, .login-switch .link, .login-registro, .login-registro .link { font-size: 14px; }
+  .login-registro { margin-top: 18px; }
+  .login-or { font-size: 12px; margin: 26px 0 14px; }
+  .login-options, .login-options.dos { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .login-options button { padding: 16px 8px; min-height: 92px; justify-content: center; }
+  .login-options svg { width: 22px; height: 22px; }
+  .login-options b { font-size: 14px; }
+  .login-options small { font-size: 12px; }
+  .consulta-item p { font-size: 14px; }
+  .login-help { font-size: 12.5px; }
+  .form-error { font-size: 13px; padding: 12px 14px; }
+
+  /* Ventanas (modales): suben desde abajo y ocupan todo el ancho */
+  .modal-back { padding: 0; place-items: end center; }
+  .modal, .modal.lg, .modal.xl { max-width: none; border-radius: 18px 18px 0 0; max-height: 94vh; max-height: 94dvh; }
+  .modal-head { padding: 16px 16px 12px; }
+  .modal-head h3 { font-size: 18px; }
+  .modal-head p { font-size: 13px; }
+  .modal-close { width: 38px; height: 38px; }
+  .modal-body { padding: 14px 16px; }
+  .modal-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
+  .modal-foot .btn { flex: 1; }
+
+  /* Avisos (toasts) a lo ancho, abajo */
+  .toasts { left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .toast { max-width: none; font-size: 14px; padding: 13px 15px; }
+
+  /* Barra superior y menú del personal */
+  .topbar { height: 60px; }
+  .menu-toggle { width: 42px; height: 42px; }
+  .nav a { min-height: 46px; font-size: 14px; }
+  .content { padding: 16px 12px 0; }
+  .page-title { font-size: 25px; }
+  .card-pad { padding: 16px 14px; }
+
+  /* Tablas: cada fila se vuelve una tarjeta, así nada se sale de la pantalla */
+  .table-wrap { overflow: visible; }
+  .tbl-movil, .tbl-movil tbody, .tbl-movil tr, .tbl-movil td { display: block; width: 100%; }
+  .tbl-movil thead { display: none; }
+  .tbl-movil tr { border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; margin-bottom: 10px; background: #fff; }
+  .tbl-movil tbody tr:hover td { background: none; }
+  .tbl-movil td { position: relative; padding: 10px 0 10px 40% !important; min-height: 40px; text-align: right; font-size: 13.5px;
+    border-bottom: 1px solid var(--line-2) !important; white-space: normal !important; overflow-wrap: anywhere; }
+  .tbl-movil td:last-child { border-bottom: 0 !important; }
+  .tbl-movil td::before { content: attr(data-label); position: absolute; left: 0; top: 11px; width: 38%; text-align: left;
+    font-family: var(--font-head); font-weight: 800; font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); }
+  .tbl-movil td[data-label=""], .tbl-movil td:first-child { padding-left: 0 !important; }
+  .tbl-movil td[data-label=""]::before, .tbl-movil td:first-child::before { display: none; }
+  .tbl-movil td:first-child { text-align: left; font-size: 15px; }
+  .tbl-movil td[data-label=""] { text-align: center; }
+  .tbl-movil td .item-cell { justify-content: flex-start; }
+  .tbl-movil .act-group { justify-content: flex-end; }
+  .tbl-movil .act { width: 40px; height: 40px; font-size: 18px; }
+  .td-sub { font-size: 12px; }
+
+  /* Selectores de pestañas */
+  .seg { display: flex; width: 100%; }
+  .seg button { flex: 1 1 auto; height: 40px; font-size: 13px; justify-content: center; }
+
+  /* Agendar cita: días y horas grandes */
+  .slot-day { width: 62px; padding: 8px 0; }
+  .slot-day small { font-size: 11px; }
+  .slot-day b { font-size: 19px; }
+  .slot-hours { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .slot-hour { padding: 11px 0; font-size: 16px; }
+  .slot-hour small { font-size: 11.5px; }
+
+  /* Portal del cliente */
+  .portal-main { padding-left: 12px; padding-right: 12px; }
+  .portal-actions .btn { flex: 1 1 calc(50% - 4px); }
+  .portal-actions .btn:first-child { flex-basis: 100%; }
+  .portal-head { flex-wrap: wrap; }
+  .track-step b { font-size: 11px; }
+  .portal-msg { font-size: 14px; }
+  .confirm-banner { font-size: 13px; }
+  .confirm-banner .btn { width: 100%; margin-left: 0; }
+  .cat-item { padding: 10px; }
+  .cat-item input { width: 64px; height: 42px; }
+  .quote-item p { font-size: 13.5px; }
+}
+
+/* Celulares muy angostos (360 px o menos) */
+@media (max-width: 380px) {
+  .login-options button { min-height: 84px; padding: 12px 6px; }
+  .login-options small { display: none; }
+  .page-title { font-size: 22px; }
+}

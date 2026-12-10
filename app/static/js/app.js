@@ -495,6 +495,18 @@
   }
 
   /* ───────────── Modales ───────────── */
+  /* En el celular cada fila de tabla se muestra como una tarjeta: cada celda lleva el nombre de su columna. */
+  function etiquetarTablas() {
+    document.querySelectorAll('table.tbl').forEach((t) => {
+      const ths = [...t.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+      t.classList.add('tbl-movil');
+      t.querySelectorAll('tbody td:not([data-label])').forEach((td) => {
+        td.dataset.label = td.hasAttribute('colspan') ? '' : (ths[td.cellIndex] || '');
+      });
+    });
+  }
+  new MutationObserver(etiquetarTablas).observe(document.body, { childList: true, subtree: true });
+
   function modal({ titulo, sub = '', cuerpo, pie = '', grande = false, xl = false, onMount }) {
     cerrarModal();
     const back = document.createElement('div');
