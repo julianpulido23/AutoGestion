@@ -28,7 +28,7 @@ class ClienteService:
             raise DatoInvalidoError("Campos obligatorios vacíos: " + ", ".join(faltan))
         documento = validar_cedula(datos["documento"])
         telefono = validar_celular(datos["telefono"])
-        correo = validar_correo(datos["correo"])
+        correo = validar_correo(datos["correo"], verificar_dominio=True)
         nombre = " ".join(str(datos["nombre"]).split())
         if len(nombre) < 3 or not re.search(r"[A-Za-zÁÉÍÓÚáéíóúÑñ]{2,}", nombre) or re.search(r"\d", nombre):
             raise DatoInvalidoError("Escriba el nombre completo (solo letras).")

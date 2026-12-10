@@ -253,5 +253,8 @@ class UsuarioRepositorio:
         return self.db.execute("INSERT INTO usuarios(nombre, correo, password_hash, rol, cliente_id) VALUES (?,?,?,?,?)",
                                (nombre, re.sub(r"\s", "", correo).lower(), password_hash, rol, cliente_id))
 
+    def confirmar_correo(self, uid):
+        self.db.execute("UPDATE usuarios SET correo_confirmado=1 WHERE id=?", (uid,))
+
     def cambiar_clave(self, uid, password_hash):
         self.db.execute("UPDATE usuarios SET password_hash=? WHERE id=?", (password_hash, uid))

@@ -7,13 +7,18 @@ const Validar = (() => {
     'hotmial.com': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hotmail.co': 'hotmail.com', 'hotmail.con': 'hotmail.com',
     'outlok.com': 'outlook.com', 'outlook.co': 'outlook.com', 'yaho.com': 'yahoo.com', 'yahoo.co': 'yahoo.com',
   };
+  const TLD = new Set(['com', 'net', 'org', 'edu', 'gov', 'mil', 'int', 'info', 'biz', 'pro', 'name', 'mobi', 'app', 'dev', 'io',
+    'online', 'store', 'shop', 'tech', 'site', 'website', 'xyz', 'email', 'cloud', 'live', 'blog', 'club',
+    'digital', 'agency', 'company', 'solutions', 'services', 'group', 'work', 'page', 'art', 'design']);
   const fallo = (m) => { throw new Error(m); };
   function correo(v) {
     const c = String(v || '').replace(/\s/g, '').toLowerCase();
     if (!c) fallo('Escriba el correo electrónico.');
-    if (!/^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(c) || c.includes('..')) fallo('El correo electrónico no es válido. Ejemplo: nombre@gmail.com');
+    if (!/^[a-z0-9](?:[a-z0-9._%+-]*[a-z0-9])?@(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(c) || c.includes('..')) fallo('El correo electrónico no es válido. Ejemplo: nombre@gmail.com');
     const dom = c.split('@')[1];
     if (DOMINIOS[dom]) fallo(`Revise el correo: ¿quiso decir @${DOMINIOS[dom]}?`);
+    const tld = dom.split('.').pop();
+    if (tld.length !== 2 && !TLD.has(tld)) fallo(`El correo debe terminar en un dominio real, como .com o .co (escribió .${tld}).`);
     return c;
   }
   function cedula(v) {

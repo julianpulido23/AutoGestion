@@ -3,10 +3,18 @@
 Se normaliza igual al registrar y al buscar, para que "1.090.456.123", "1090456123 " y "1090456123"
 sean el mismo documento, y "Laura@Email.com " sea el mismo correo que "laura@email.com".
 """
+import os
 import re
+from functools import lru_cache
 from .excepciones import DatoInvalidoError
 
-CORREO_RE = re.compile(r"^[a-z0-9._%+\-]+@[a-z0-9\-]+(\.[a-z0-9\-]+)*\.[a-z]{2,}$")
+CORREO_RE = re.compile(r"^[a-z0-9](?:[a-z0-9._%+\-]*[a-z0-9])?@(?:[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?\.)+[a-z]{2,}$")
+# Terminaciones válidas: cualquier país de 2 letras (.co, .es, .mx…) o una de las genéricas más usadas.
+TLD_GENERICOS = {
+    "com", "net", "org", "edu", "gov", "mil", "int", "info", "biz", "pro", "name", "mobi", "app", "dev", "io",
+    "online", "store", "shop", "tech", "site", "website", "xyz", "email", "cloud", "live", "blog", "club",
+    "digital", "agency", "company", "solutions", "services", "group", "work", "page", "art", "design",
+}
 # Errores de escritura frecuentes en el dominio del correo
 DOMINIOS_TIPICOS = {
     "gmial.com": "gmail.com", "gmal.com": "gmail.com", "gmai.com": "gmail.com", "gamil.com": "gmail.com",
@@ -20,7 +28,7 @@ def normalizar_correo(correo) -> str:
     return re.sub(r"\s", "", str(correo or "")).lower()
 
 
-def validar_correo(correo) -> str:
+def validar_correo(correo, verificar_dominio=False) -> str:
     c = normalizar_correo(correo)
     if not c:
         raise DatoInvalidoError("Escriba el correo electrónico.")
@@ -29,7 +37,35 @@ def validar_correo(correo) -> str:
     dominio = c.split("@")[1]
     if dominio in DOMINIOS_TIPICOS:
         raise DatoInvalidoError(f"Revise el correo: ¿quiso decir @{DOMINIOS_TIPICOS[dominio]}?")
+    tld = dominio.rsplit(".", 1)[1]
+    if len(tld) != 2 and tld not in TLD_GENERICOS:
+        raise DatoInvalidoError(f"El correo debe terminar en un dominio real, como .com o .co (escribió .{tld}).")
+    if verificar_dominio and os.environ.get("VERIFICAR_DOMINIO_CORREO", "1") != "0" and not dominio_recibe_correo(dominio):
+        raise DatoInvalidoError(f"El dominio @{dominio} no existe o no recibe correos. Revise que esté bien escrito.")
     return c
+
+
+@lru_cache(maxsize=512)
+def dominio_recibe_correo(dominio: str) -> bool:
+    """Pregunta al DNS si el dominio existe y tiene servidor de correo. Si el DNS no responde, se acepta."""
+    try:
+        import dns.resolver
+        import dns.exception
+    except ImportError:
+        return True
+    r = dns.resolver.Resolver()
+    r.lifetime = 4
+    for tipo in ("MX", "A"):
+        try:
+            r.resolve(dominio, tipo)
+            return True
+        except dns.resolver.NXDOMAIN:
+            return False
+        except dns.resolver.NoAnswer:
+            continue
+        except dns.exception.DNSException:
+            return True  # sin red o DNS lento: no bloqueamos el registro
+    return False
 
 
 def normalizar_documento(doc) -> str:

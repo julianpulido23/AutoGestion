@@ -54,7 +54,7 @@ const Api = (() => {
   async function registro(datos) {
     const d = await request('POST', '/auth/registro', datos);
     token = d.token; store.set(TOKEN_KEY, token);
-    return d.usuario;
+    return d;
   }
   async function agendar(datos) {
     const d = await request('POST', '/citas', datos);

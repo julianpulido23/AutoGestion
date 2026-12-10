@@ -106,19 +106,24 @@ class CanalCorreo(Canal):
         return bool((self.brevo and self.remitente) or (self.gmail and self.clave))
 
     def enviar(self, cliente, titulo, mensaje):
-        asunto = f"{NOMBRE_TALLER} · {titulo}"
-        texto = f"Hola {cliente.nombre},\n\n{mensaje}\n\n{NOMBRE_TALLER}"
+        self.enviar_correo(cliente.correo, cliente.nombre, f"{NOMBRE_TALLER} · {titulo}",
+                           f"Hola {cliente.nombre},\n\n{mensaje}\n\n{NOMBRE_TALLER}")
+
+    def enviar_correo(self, destino, nombre, asunto, texto, html=None):
         if self.brevo:
-            _post("https://api.brevo.com/v3/smtp/email",
-                  {"sender": {"name": NOMBRE_TALLER, "email": self.remitente},
-                   "to": [{"email": cliente.correo, "name": cliente.nombre}],
-                   "subject": asunto, "textContent": texto},
+            datos = {"sender": {"name": NOMBRE_TALLER, "email": self.remitente},
+                     "to": [{"email": destino, "name": nombre}], "subject": asunto, "textContent": texto}
+            if html:
+                datos["htmlContent"] = html
+            _post("https://api.brevo.com/v3/smtp/email", datos,
                   {"api-key": self.brevo, "Content-Type": "application/json", "Accept": "application/json"},
                   como_json=True)
             return
         m = EmailMessage()
-        m["Subject"], m["From"], m["To"] = asunto, self.remitente, cliente.correo
+        m["Subject"], m["From"], m["To"] = asunto, self.remitente, destino
         m.set_content(texto)
+        if html:
+            m.add_alternative(html, subtype="html")
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as s:
             s.login(self.gmail, self.clave)
             s.send_message(m)

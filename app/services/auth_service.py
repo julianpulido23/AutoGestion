@@ -4,13 +4,17 @@ Personal del taller: Propietario y Mecánico. Clientes: crean su cuenta demostra
 dueños del vehículo (documento + placa registrados en el taller) y solo ven sus propias órdenes.
 """
 from datetime import datetime, timedelta, timezone
+from html import escape
+import logging
 import re
+import threading
 import bcrypt
 import jwt
 from ..domain.excepciones import NoAutorizadoError, DatoInvalidoError, DuplicadoError
 from ..domain.validaciones import normalizar_documento, validar_correo
 
 ROL_CLIENTE = "Cliente"
+log = logging.getLogger("autogestion")
 
 
 def _hash(clave):
@@ -25,6 +29,7 @@ class AuthService:
         self.clientes = clientes
         self.vehiculos = vehiculos
         self.registro_clientes = None  # ClienteService: permite crear la cuenta a un cliente nuevo
+        self.correo = None  # CanalCorreo: correo de confirmación al registrarse
 
     def _token(self, u):
         ahora = datetime.now(timezone.utc)
@@ -108,7 +113,7 @@ class AuthService:
         if existente:
             raise DuplicadoError(f"Usted ya tiene una cuenta con el correo {existente['correo']}. "
                                  "Inicie sesión con ese correo o su placa, o use “¿Olvidaste tu contraseña?”.")
-        correo = validar_correo(datos.get("correo") or c.correo)
+        correo = validar_correo(datos.get("correo") or c.correo, verificar_dominio=True)
         if self.usuarios.por_correo(correo):
             raise DuplicadoError("Ese correo ya tiene una cuenta. Inicie sesión o use otro correo.")
         clave = self._validar_clave(datos.get("clave"))
@@ -124,7 +129,7 @@ class AuthService:
             raise DatoInvalidoError("Es su primera vez en el taller: complete también " + ", ".join(
                 dict((("nombre", "su nombre"), ("telefono", "su celular"), ("marca", "la marca"),
                       ("modelo", "el modelo"), ("anio", "el año"))).get(k, k) for k in faltan) + ".")
-        correo = validar_correo(datos.get("correo"))
+        correo = validar_correo(datos.get("correo"), verificar_dominio=True)
         if self.usuarios.por_correo(correo):
             raise DuplicadoError("Ese correo ya tiene una cuenta. Inicie sesión o use otro correo.")
         clave = self._validar_clave(datos.get("clave"))
@@ -134,6 +139,56 @@ class AuthService:
             uid = self.usuarios.crear(c.nombre, correo, _hash(clave), ROL_CLIENTE, c.id)
         u = self.usuarios.por_id(uid)
         return self._token(u), self.publico(u)
+
+    # ---- Confirmación del correo ------------------------------------------------
+    def token_confirmacion(self, u):
+        ahora = datetime.now(timezone.utc)
+        return jwt.encode({"sub": str(u["id"]), "fin": "confirmar", "correo": u["correo"],
+                           "iat": ahora, "exp": ahora + timedelta(days=7)}, self.secreto, algorithm="HS256")
+
+    def enviar_confirmacion(self, uid, url_base, asincrono=True):
+        """Envía el correo con el enlace para confirmar. Devuelve 'enviando', 'confirmado' o 'no_configurado'."""
+        u = self.usuarios.por_id(uid)
+        if not u:
+            raise NoAutorizadoError("Usuario no encontrado.")
+        if u.get("correo_confirmado"):
+            return "confirmado"
+        if not (self.correo and self.correo.configurado()):
+            return "no_configurado"
+        enlace = url_base.rstrip("/") + "/api/v1/auth/confirmar?t=" + self.token_confirmacion(u)
+        nombre = u["nombre"].split(" ")[0]
+        texto = (f"Hola {nombre},\n\nGracias por registrarse en AutoGestión. Para confirmar su correo, abra este enlace:\n"
+                 f"{enlace}\n\nEl enlace sirve durante 7 días. Si usted no creó esta cuenta, ignore este mensaje.")
+        html = f"""<div style="font-family:Arial,sans-serif;max-width:520px;margin:auto;color:#1e293b">
+  <h2 style="color:#1e3a5f">¡Bienvenido a AutoGestión, {escape(nombre)}!</h2>
+  <p>Gracias por registrarse. Solo falta confirmar que este correo es suyo.</p>
+  <p style="text-align:center;margin:28px 0"><a href="{escape(enlace)}" style="background:#2563eb;color:#fff;padding:12px 26px;border-radius:8px;text-decoration:none;font-weight:bold">Confirmar mi correo</a></p>
+  <p style="font-size:13px;color:#64748b">El enlace sirve durante 7 días. Si usted no creó esta cuenta, ignore este mensaje.</p>
+</div>"""
+
+        def _enviar():
+            try:
+                self.correo.enviar_correo(u["correo"], u["nombre"], "Confirme su correo · AutoGestión", texto, html)
+            except Exception as e:  # el registro no falla si el correo no sale
+                log.warning("No se pudo enviar la confirmación a %s: %s", u["correo"], e)
+        if asincrono:
+            threading.Thread(target=_enviar, daemon=True).start()
+        else:
+            _enviar()
+        return "enviando"
+
+    def confirmar(self, token):
+        try:
+            datos = jwt.decode(token or "", self.secreto, algorithms=["HS256"])
+        except jwt.InvalidTokenError:
+            return False
+        if datos.get("fin") != "confirmar":
+            return False
+        u = self.usuarios.por_id(int(datos["sub"]))
+        if not u or u["correo"] != datos.get("correo"):
+            return False
+        self.usuarios.confirmar_correo(u["id"])
+        return True
 
     def recuperar_clave(self, datos):
         """Restablece la contraseña verificando cédula + placa. Si aún no tenía cuenta, se la crea."""
@@ -164,4 +219,4 @@ class AuthService:
     @staticmethod
     def publico(u):
         return {"id": u["id"], "nombre": u["nombre"], "correo": u["correo"], "rol": u["rol"],
-                "cliente_id": u.get("cliente_id")}
+                "cliente_id": u.get("cliente_id"), "correo_confirmado": bool(u.get("correo_confirmado"))}

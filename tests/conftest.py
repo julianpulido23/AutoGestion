@@ -1,3 +1,5 @@
+import os
+os.environ.setdefault("VERIFICAR_DOMINIO_CORREO", "0")  # las pruebas no consultan el DNS
 import pytest
 from app import create_app
 from app.config import TestConfig

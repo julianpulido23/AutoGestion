@@ -96,3 +96,68 @@ def test_crear_cuenta_cliente_nuevo_sin_haber_venido_al_taller(client):
     for ident in ("nueva.clienta@gmail.com", "XYZ-987", "1098765432"):
         r = client.post("/api/v1/auth/login", json={"correo": ident, "clave": "Clave1234"})
         assert r.status_code == 200, (ident, r.get_json())
+
+
+def test_correo_debe_terminar_en_dominio_real():
+    import pytest
+    from app.domain.validaciones import validar_correo
+    from app.domain.excepciones import DatoInvalidoError
+    for malo in ("laura@gmail", "laura@gmail.comx", "laura@algo.zzzz", ".laura@gmail.com", "laura.@gmail.com", "laura@-gmail.com"):
+        with pytest.raises(DatoInvalidoError):
+            validar_correo(malo)
+    for bueno in ("laura@gmail.com", "laura@empresa.com.co", "l.m+taller@uni.edu.co", "yo@correo.online"):
+        assert validar_correo(bueno) == bueno
+
+
+def test_dominio_inexistente_se_rechaza_si_el_dns_lo_confirma(monkeypatch):
+    import pytest
+    from app.domain import validaciones as V
+    monkeypatch.setenv("VERIFICAR_DOMINIO_CORREO", "1")
+    monkeypatch.setattr(V, "dominio_recibe_correo", lambda d: d != "noexiste-taller.com")
+    with pytest.raises(V.DatoInvalidoError):
+        V.validar_correo("ana@noexiste-taller.com", verificar_dominio=True)
+    assert V.validar_correo("ana@gmail.com", verificar_dominio=True) == "ana@gmail.com"
+
+
+class _CorreoFalso:
+    def __init__(self):
+        self.enviados = []
+
+    def configurado(self):
+        return True
+
+    def enviar_correo(self, destino, nombre, asunto, texto, html=None):
+        self.enviados.append((destino, asunto, texto, html))
+
+
+def test_registro_envia_correo_de_confirmacion_y_el_enlace_confirma(client, ag):
+    import re
+    correo = _CorreoFalso()
+    ag.auth.correo = correo
+    r = client.post("/api/v1/auth/registro", json={
+        "documento": "1076543210", "placa": "QWE-321", "correo": "ana.ruiz@gmail.com", "clave": "Clave1234",
+        "nombre": "Ana Ruiz", "telefono": "3104445566", "marca": "Kia", "modelo": "Picanto", "anio": "2021"})
+    assert r.status_code == 201
+    assert r.get_json()["confirmacion"] == "enviando"
+    assert r.get_json()["usuario"]["correo_confirmado"] is False
+    import time
+    for _ in range(50):
+        if correo.enviados:
+            break
+        time.sleep(0.05)
+    destino, asunto, texto, html = correo.enviados[0]
+    assert destino == "ana.ruiz@gmail.com" and "Confirmar mi correo" in html
+    enlace = re.search(r"(/api/v1/auth/confirmar\?t=\S+)", texto).group(1)
+    r = client.get(enlace)
+    assert r.status_code == 302 and r.headers["Location"].endswith("#correo-confirmado")
+    tok = client.post("/api/v1/auth/login", json={"correo": "ana.ruiz@gmail.com", "clave": "Clave1234"}).get_json()
+    assert tok["usuario"]["correo_confirmado"] is True
+    r = client.get("/api/v1/auth/confirmar?t=basura")
+    assert r.headers["Location"].endswith("#correo-no-confirmado")
+
+
+def test_registro_sin_correo_configurado_no_falla(client):
+    r = client.post("/api/v1/auth/registro", json={
+        "documento": "1076543211", "placa": "QWE-322", "correo": "beto@gmail.com", "clave": "Clave1234",
+        "nombre": "Beto Gil", "telefono": "3104445567", "marca": "Kia", "modelo": "Rio", "anio": "2020"})
+    assert r.status_code == 201 and r.get_json()["confirmacion"] == "no_configurado"

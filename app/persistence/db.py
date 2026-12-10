@@ -149,6 +149,7 @@ MIGRACIONES = [
     ("ordenes", "numero_factura", "TEXT"),
     ("ordenes", "fecha_factura", "TEXT"),
     ("notificaciones", "entregas", "TEXT NOT NULL DEFAULT ''"),
+    ("usuarios", "correo_confirmado", "INTEGER NOT NULL DEFAULT 0"),
 ]
 
 # Tablas cuya clave primaria no es "id" (no devuelven RETURNING id).

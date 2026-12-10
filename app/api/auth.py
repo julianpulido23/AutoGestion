@@ -1,5 +1,5 @@
 import os
-from flask import jsonify, g
+from flask import jsonify, g, request, redirect
 from . import api_bp
 from .comun import ag, cuerpo, requiere_jwt, PROPIETARIO, MECANICO, CLIENTE
 
@@ -24,7 +24,20 @@ def login():
 @api_bp.post("/auth/registro")
 def registro_cliente():
     token, usuario = ag().auth.registrar_cliente(cuerpo())
-    return jsonify(token=token, tipo="Bearer", usuario=usuario), 201
+    confirmacion = ag().auth.enviar_confirmacion(usuario["id"], request.host_url)
+    return jsonify(token=token, tipo="Bearer", usuario=usuario, confirmacion=confirmacion), 201
+
+
+@api_bp.get("/auth/confirmar")
+def confirmar_correo():
+    ok = ag().auth.confirmar(request.args.get("t"))
+    return redirect("/#correo-confirmado" if ok else "/#correo-no-confirmado")
+
+
+@api_bp.post("/auth/confirmacion")
+@requiere_jwt(roles=[CLIENTE])
+def reenviar_confirmacion():
+    return jsonify(confirmacion=ag().auth.enviar_confirmacion(g.usuario["id"], request.host_url))
 
 
 @api_bp.post("/auth/recuperar")

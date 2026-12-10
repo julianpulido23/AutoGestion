@@ -1429,119 +1429,124 @@
     <div class="field"><label>Modelo *</label><input name="modelo" placeholder="Ej.: Spark GT"></div>
     <div class="field"><label>Año *</label><input name="anio" type="number" min="1950" max="2030" placeholder="2020"></div>`;
 
+  /* Pantalla de inicio: Iniciar sesión (con “¿Olvidó su contraseña?” y “Registrarse”), Consultar orden y Agendar cita.
+     Agendar cita pide entrar con la cuenta de cliente (o registrarse) y luego abre el formulario de la cita. */
   function vistaLogin(modo = 'entrar') {
+    if (modo === 'agendar') S.despues = 'cita';
+    else if (modo === 'entrar' && !S.despuesFijo) S.despues = null;
+    S.despuesFijo = false;
+    const paraCita = S.despues === 'cita';
     const T = {
-      entrar: ['Iniciar sesión', 'Personal del taller: ingrese con su correo. Clientes: con su correo, la placa de su carro o su cédula.'],
-      crear: ['Crear cuenta de cliente', 'Vea cómo van las órdenes de todos sus carros, pida cotizaciones y descargue sus facturas. Si ya vino al taller, basta con su cédula y la placa.'],
-      recuperar: ['Recuperar contraseña', 'Confirme su documento y la placa de su vehículo y escriba una contraseña nueva.'],
+      entrar: ['Iniciar sesión', 'Ingrese con su correo y su contraseña.'],
+      agendar: ['Agendar cita', 'Para agendar su cita, inicie sesión con su cuenta. Si todavía no tiene, regístrese: es rápido.'],
+      registro: ['Registrarse', paraCita ? 'Cree su cuenta y enseguida agenda su cita.' : 'Cree su cuenta para seguir sus carros, agendar citas y ver sus facturas.'],
+      recuperar: ['Recuperar contraseña', 'Confirme su cédula y la placa de su carro, y escriba una contraseña nueva.'],
       consultar: ['Consultar orden', 'Escriba la placa de su carro para ver en qué va.'],
-      agendar: ['Agendar cita de revisión', 'Déjenos sus datos, los del carro y lo que necesita, y elija el día y la hora.'],
     };
-    const claves = (nueva) => `<div class="field"><label>${nueva ? 'Contraseña nueva' : 'Contraseña'}</label><input name="clave" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
-        <div class="field"><label>Repita la contraseña</label><input name="clave2" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••"></div>`;
-    const campos = {
-      entrar: `<div class="field"><label>Correo, placa o cédula</label><input name="correo" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="usuario@correo.com, ABC-123 o cédula"></div>
+    const anio = new Date().getFullYear() + 1;
+    const claves = (nueva) => `<div class="field"><label>${nueva ? 'Contraseña nueva' : 'Contraseña'} *</label><input name="clave" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
+        <div class="field"><label>Repita la contraseña *</label><input name="clave2" type="password" required minlength="8" autocomplete="new-password" placeholder="••••••••"></div>`;
+    const entrar = `<div class="field"><label>Correo, placa o cédula</label><input name="correo" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="nombre@gmail.com"></div>
         <div class="field"><label>Contraseña</label><input name="clave" type="password" required autocomplete="current-password" placeholder="••••••••"></div>
-        <div class="login-forgot"><button type="button" class="link" data-login="recuperar">¿Olvidaste tu contraseña?</button></div>`,
-      crear: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
-        <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
-        <div class="field"><label>Correo</label><input name="correo" type="email" required autocomplete="email" placeholder="usted@correo.com"></div>
-        ${claves(false)}
-        <details class="login-nuevo" ${S.crearNuevo ? 'open' : ''}><summary>¿Es su primera vez en el taller? Complete también estos datos</summary>
-          <div class="field"><label>Nombre completo</label><input name="nombre" placeholder="Ej.: Laura Méndez"></div>
-          <div class="field"><label>Celular</label><input name="telefono" inputmode="tel" maxlength="16" placeholder="300 555 0184"></div>
-          <div class="field"><label>Marca del carro</label><input name="marca" placeholder="Ej.: Chevrolet"></div>
-          <div class="field"><label>Modelo</label><input name="modelo" placeholder="Ej.: Spark GT"></div>
-          <div class="field"><label>Año</label><input name="anio" type="number" min="1950" max="2030" placeholder="2020"></div>
-        </details>`,
-      recuperar: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
-        <div class="field"><label>Placa de su vehículo</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
-        ${claves(true)}<p class="login-help">¿Es personal del taller? Pídale al administrador que le cambie la contraseña.</p>`,
-      consultar: `<div class="field"><label>Placa del carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div><div id="consulta-res"></div>`,
-      agendar: `<div class="form-grid">
+        <div class="login-forgot"><button type="button" class="link" data-login="recuperar">¿Olvidó su contraseña?</button></div>`;
+    const campos = {
+      entrar,
+      agendar: entrar,
+      registro: `<div class="form-grid">
           <div class="section-label full">Sus datos</div>
-          <div class="field"><label>Nombre completo *</label><input name="nombre" required placeholder="Ej.: Laura Méndez"></div>
-          <div class="field"><label>Cédula *</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
-          <div class="field"><label>Celular *</label><input name="telefono" required inputmode="tel" maxlength="16" placeholder="300 555 0184"></div>
-          <div class="field"><label>Correo *</label><input name="correo" type="email" required placeholder="usted@correo.com"></div>
-          <div class="section-label full">Su carro</div>${CAMPOS_CARRO}
-          <div class="field full"><label>¿Qué necesita el carro? *</label><textarea name="motivo" required placeholder="Ej.: Suena al frenar y quiero una revisión general"></textarea></div>
-          <div class="section-label full">Día y hora</div>
-          <div class="full" id="franjas"><div class="empty">Cargando horarios…</div></div>
-          <div class="section-label full">Cuenta de cliente (opcional)</div>
-          <div class="field full"><label>Contraseña para su cuenta</label><input name="clave" type="password" minlength="8" autocomplete="new-password" placeholder="Si la escribe, queda con cuenta para seguir su carro"><div class="hint">Luego entra con su placa o correo y esta contraseña.</div></div>
+          <div class="field full"><label>Nombre completo *</label><input name="nombre" required minlength="3" autocomplete="name" placeholder="Ej.: Laura Méndez"></div>
+          <div class="field"><label>Cédula *</label><input name="documento" required inputmode="numeric" maxlength="13" pattern="[0-9 .]{6,13}" title="Solo números, entre 6 y 10 dígitos" placeholder="Ej.: 1090456123"></div>
+          <div class="field"><label>Celular *</label><input name="telefono" required inputmode="tel" maxlength="16" autocomplete="tel" placeholder="300 555 0184"></div>
+          <div class="field full"><label>Correo electrónico *</label><input name="correo" type="email" required autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="nombre@gmail.com"><div class="hint">Le enviaremos un correo para confirmar su cuenta.</div></div>
+          <div class="section-label full">Su carro</div>
+          <div class="field"><label>Placa *</label><input name="placa" required maxlength="7" placeholder="ABC-123" style="text-transform:uppercase"></div>
+          <div class="field"><label>Marca *</label><input name="marca" required placeholder="Ej.: Chevrolet"></div>
+          <div class="field"><label>Modelo *</label><input name="modelo" required placeholder="Ej.: Spark GT"></div>
+          <div class="field"><label>Año *</label><input name="anio" type="number" required min="1950" max="${anio}" placeholder="2020"></div>
+          <div class="section-label full">Contraseña</div>
+          ${claves(false)}
         </div>`,
+      recuperar: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
+        <div class="field"><label>Placa de su carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
+        ${claves(true)}`,
+      consultar: `<div class="field"><label>Placa del carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div><div id="consulta-res"></div>`,
     };
-    const botones = { entrar: 'Ingresar', crear: 'Crear cuenta', recuperar: 'Guardar contraseña nueva', consultar: 'Consultar', agendar: 'Agendar cita' };
+    const botones = { entrar: 'Ingresar', agendar: 'Ingresar y agendar', registro: paraCita ? 'Registrarme y agendar' : 'Registrarme', recuperar: 'Guardar contraseña nueva', consultar: 'Consultar' };
+    const pie = {
+      entrar: `<p class="login-registro">¿No tiene cuenta? <button type="button" class="link" data-login="registro">Registrarse</button></p>
+              <div class="login-or"><span>¿Es cliente del taller?</span></div>
+              <div class="login-options dos">
+                <button type="button" data-login="consultar">${icon('search')}<b>Consultar orden</b><small>Con la placa de su carro</small></button>
+                <button type="button" data-login="agendar">${icon('clock')}<b>Agendar cita</b><small>Elija día y hora</small></button>
+              </div>`,
+      agendar: `<p class="login-registro">¿No tiene cuenta? <button type="button" class="link" data-login="registro">Registrarse</button></p>`,
+      registro: `<p class="login-registro">¿Ya tiene cuenta? <button type="button" class="link" data-login="${paraCita ? 'agendar' : 'entrar'}">Iniciar sesión</button></p>`,
+    };
     $('#app').innerHTML = `
       <div class="login">
         <div class="login-form-wrap">
-          <form class="login-form ${modo === 'agendar' ? 'wide' : ''}" id="f-login">
+          <form class="login-form ${modo === 'registro' ? 'wide' : ''}" id="f-login" novalidate>
             <img src="img/logo-autogestion.jpg" alt="AutoGestión" class="${modo === 'entrar' ? '' : 'small'}">
             <h2>${T[modo][0]}</h2>
             <p class="page-sub">${T[modo][1]}</p>
             ${campos[modo]}
             <button class="btn btn-primary btn-lg" style="width:100%" type="submit">${botones[modo]}</button>
-            ${modo === 'entrar' ? `
-              <div class="login-or"><span>¿Es cliente del taller?</span></div>
-              <div class="login-options">
-                <button type="button" data-login="consultar">${icon('search')}<b>Consultar orden</b><small>Con la placa de su carro</small></button>
-                <button type="button" data-login="agendar">${icon('clock')}<b>Agendar cita</b><small>Elija día y hora</small></button>
-                <button type="button" data-login="crear">${icon('user')}<b>Crear cuenta</b><small>Para todos sus carros</small></button>
-              </div>`
-              : '<div class="login-switch"><button type="button" class="link" data-login="entrar">← Volver al inicio</button></div>'}
+            ${pie[modo] || ''}
+            ${modo !== 'entrar' ? '<div class="login-switch"><button type="button" class="link" data-login="entrar">← Volver al inicio</button></div>' : ''}
           </form>
         </div>
       </div>`;
-    $$('[data-login]').forEach((b) => { b.onclick = () => vistaLogin(b.dataset.login); });
-    if (modo === 'agendar') {
-      Api.get('/citas/disponibilidad').then((dias) => selectorFranja($('#franjas'), dias))
-        .catch((e) => { $('#franjas').innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
-    }
+    $$('[data-login]').forEach((b) => {
+      b.onclick = () => {
+        const destino = b.dataset.login;
+        S.despuesFijo = destino === 'registro' || destino === 'recuperar';
+        vistaLogin(destino);
+      };
+    });
     $('#f-login').onsubmit = async (e) => {
       e.preventDefault();
-      const d = datosForm(e.target);
-      if (d.clave2 !== undefined && d.clave !== d.clave2) { formError(e.target, 'Las contraseñas no coinciden.'); return; }
-      if (modo === 'crear') ['nombre', 'telefono', 'marca', 'modelo', 'anio'].forEach((k) => { if (!String(d[k] || '').trim()) delete d[k]; });
-      const malo = Validar.revisar(d, { nombre: 'nombre', documento: 'cedula', telefono: 'celular', ...(modo === 'entrar' ? {} : { correo: 'correo' }) });
-      if (malo) { formError(e.target, malo); return; }
-      if (d.clave && modo !== 'entrar' && d.clave.trim().length < 8) { formError(e.target, 'La contraseña debe tener mínimo 8 caracteres.'); return; }
+      const f = e.target;
+      const d = datosForm(f);
+      const vacio = [...f.querySelectorAll('[required]')].find((i) => !String(i.value).trim());
+      if (vacio) { formError(f, `Complete el campo “${vacio.closest('.field')?.querySelector('label')?.textContent.replace(' *', '') || 'obligatorio'}”.`); vacio.focus(); return; }
+      if (d.clave2 !== undefined && d.clave !== d.clave2) { formError(f, 'Las contraseñas no coinciden.'); return; }
+      const esEntrar = modo === 'entrar' || modo === 'agendar';
+      const malo = Validar.revisar(d, { nombre: 'nombre', documento: 'cedula', telefono: 'celular', ...(esEntrar ? {} : { correo: 'correo' }) });
+      if (malo) { formError(f, malo); return; }
+      if (modo === 'registro') {
+        if (!/^[A-Za-z]{3}-?\s?\d{2}[A-Za-z0-9]$/.test(d.placa.trim())) { formError(f, 'La placa debe tener el formato ABC-123.'); return; }
+        const a = Number(d.anio);
+        if (!(a >= 1950 && a <= anio)) { formError(f, `El año del carro debe estar entre 1950 y ${anio}.`); return; }
+      }
+      if (d.clave && !esEntrar && d.clave.trim().length < 8) { formError(f, 'La contraseña debe tener mínimo 8 caracteres.'); return; }
       try {
-        if (modo === 'entrar') S.usuario = await Api.login(d.correo, d.clave);
-        else if (modo === 'crear') {
-          const extra = {};
-          ['nombre', 'telefono', 'marca', 'modelo', 'anio'].forEach((k) => { if (String(d[k] || '').trim()) extra[k] = d[k]; });
-          S.usuario = await Api.registro({ documento: d.documento, placa: d.placa, correo: d.correo, clave: d.clave, ...extra });
-        }
-        else if (modo === 'recuperar') {
+        if (esEntrar) S.usuario = await Api.login(d.correo, d.clave);
+        else if (modo === 'registro') {
+          const r = await Api.registro({ nombre: d.nombre, documento: d.documento, telefono: d.telefono, correo: d.correo,
+            placa: d.placa, marca: d.marca, modelo: d.modelo, anio: d.anio, clave: d.clave });
+          S.usuario = r.usuario;
+          toast(r.confirmacion === 'enviando' ? `¡Cuenta creada! Le enviamos un correo a ${r.usuario.correo} para confirmarla.` : '¡Cuenta creada! Bienvenido.');
+        } else if (modo === 'recuperar') {
           const r = await Api.post('/auth/recuperar', { documento: d.documento, placa: d.placa, clave: d.clave });
-          vistaLogin('entrar'); $('[name=correo]').value = r.correo; toast(r.creada ? `Cuenta creada con el correo ${r.correo}. Ya puede ingresar.` : 'Contraseña actualizada. Ya puede ingresar.'); return;
+          S.despuesFijo = true; vistaLogin(S.despues === 'cita' ? 'agendar' : 'entrar');
+          $('[name=correo]').value = r.correo; toast(r.creada ? `Cuenta creada con el correo ${r.correo}. Ya puede ingresar.` : 'Contraseña actualizada. Ya puede ingresar.'); return;
         } else if (modo === 'consultar') {
           const r = await Api.get(`/consulta/${encodeURIComponent(d.placa.trim())}`);
-          $('.form-error', e.target)?.remove();
+          $('.form-error', f)?.remove();
           $('#consulta-res').innerHTML = `<div class="consulta">
             <div class="order-code">${esc(r.vehiculo)} <span class="plate">${esc(r.placa)}</span></div>
             ${r.ordenes.map((o, i) => `<div class="consulta-item ${i ? 'old' : ''}"><div>${badgeEstado(o.estado)} <span class="td-sub" style="display:inline">${esc(o.codigo)} · ${fecha(o.fecha_ingreso, false)}</span></div>
               <p>${esc(o.mensaje)}</p></div>`).join('') || '<p class="login-help">Este vehículo no tiene órdenes de servicio.</p>'}
-            <p class="login-help">Para ver el presupuesto, la cotización y la factura, entre con su cuenta de cliente.</p></div>`;
-          return;
-        } else if (modo === 'agendar') {
-          if (!d.fecha || !d.hora) { formError(e.target, 'Elija el día y la hora de la cita.'); return; }
-          const c = await Api.agendar(d);
-          if (c.aviso) toast(c.aviso);
-          if (c.usuario) { S.usuario = c.usuario; toast(`Cita agendada para el ${fecha(c.fecha, false)} a las ${c.hora}.`); await iniciarApp(); return; }
-          $('#app').innerHTML = `<div class="login"><div class="login-form-wrap"><div class="login-form" style="text-align:center">
-            <img src="img/logo-autogestion.jpg" alt="AutoGestión" class="small"><div class="ok-circle">${icon('check')}</div>
-            <h2>¡Cita agendada!</h2><p class="page-sub">Lo esperamos el <b>${fecha(c.fecha, false)}</b> a las <b>${esc(c.hora)}</b> con su ${esc(`${c.marca} ${c.modelo}`)} placa <b>${esc(c.placa)}</b>. Le enviamos el aviso a su teléfono y correo.</p>
-            <button class="btn btn-primary btn-lg" style="width:100%" data-login="entrar">Volver al inicio</button></div></div></div>`;
-          $$('[data-login]').forEach((b) => { b.onclick = () => vistaLogin(b.dataset.login); });
+            <p class="login-help">Para ver el presupuesto, la cotización y la factura, inicie sesión con su cuenta.</p></div>`;
           return;
         }
+        const cita = S.despues === 'cita' && S.usuario?.rol === 'Cliente';
+        S.despues = null;
         await iniciarApp();
+        if (cita) portalCita();
       } catch (err) {
         if (modo === 'consultar') $('#consulta-res').innerHTML = '';
-        if (modo === 'crear' && /primera vez/.test(err.message)) { const det = $('.login-nuevo', e.target); if (det) det.open = true; }
-        formError(e.target, err.message);
+        formError(f, err.message);
       }
     };
   }
@@ -1569,6 +1574,7 @@
           <button class="btn btn-light btn-sm" data-act="logout">${icon('logout')}Salir</button>
         </header>
         <main class="portal-main">
+          ${S.usuario.correo_confirmado ? '' : `<div class="confirm-banner">${icon('bell')}<span>Confirme su correo: le enviamos un enlace a <b>${esc(S.usuario.correo)}</b>. Revise también la carpeta de spam.</span><button class="btn btn-light btn-sm" data-act="reenviar-conf">Reenviar correo</button></div>`}
           <div class="eyebrow">MI CUENTA DE CLIENTE</div>
           <h1 class="page-title">Hola, ${esc(c.nombre.split(' ')[0])}</h1>
           <p class="page-sub">${activas.length ? `Tiene ${plural(activas.length, 'orden en proceso', 'órdenes en proceso')}. Aquí ve en qué va.` : 'No tiene vehículos en el taller en este momento.'}${citas.length ? ` Próxima cita: ${fecha(citas[citas.length - 1].fecha, false)} a las ${esc(citas[citas.length - 1].hora)}.` : ''}</p>
@@ -1629,6 +1635,13 @@
     $$('[data-portal-cot]').forEach((b) => { b.onclick = () => pdfCotizacion(S.ordenes.find((o) => o.id === Number(b.dataset.portalCot))); });
     $$('[data-portal-fac]').forEach((b) => { b.onclick = () => pdfFactura(S.ordenes.find((o) => o.id === Number(b.dataset.portalFac))); });
     $$('[data-portal]').forEach((b) => { b.onclick = () => ({ cita: portalCita, cotizacion: portalCotizacion, carro: portalCarro })[b.dataset.portal](); });
+    const reenviar = $('[data-act="reenviar-conf"]');
+    if (reenviar) reenviar.onclick = async () => {
+      try {
+        const r = await Api.post('/auth/confirmacion', {});
+        toast(r.confirmacion === 'enviando' ? 'Le enviamos el correo otra vez.' : r.confirmacion === 'confirmado' ? 'Su correo ya está confirmado.' : 'El envío de correos todavía no está activado en el taller.');
+      } catch (e) { toast(e.message, 'err'); }
+    };
   }
 
   const opcionesCarros = () => S.portal.vehiculos.map((v) => `<option value="${esc(v.placa)}">${esc(v.placa)} · ${esc(`${v.marca} ${v.modelo}`)}</option>`).join('');
@@ -1694,6 +1707,12 @@
     enlazarEventos();
     await Api.detectar();
     S.usuario = await Api.usuarioActual();
+    if (location.hash.startsWith('#correo-')) {
+      const ok = location.hash === '#correo-confirmado';
+      history.replaceState(null, '', location.pathname);
+      setTimeout(() => toast(ok ? '¡Listo! Su correo quedó confirmado.' : 'El enlace no es válido o ya venció. Entre a su cuenta y pida otro.', ok ? undefined : 'err'), 300);
+      if (ok && S.usuario) S.usuario.correo_confirmado = true;
+    }
     if (!S.usuario) { vistaLogin(); return; }
     try { await iniciarApp(); }
     catch (e) { $('#app').innerHTML = `<div class="boot">No se pudo cargar AutoGestión: ${esc(e.message)}</div>`; }

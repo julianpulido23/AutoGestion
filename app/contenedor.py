@@ -4,7 +4,7 @@ import os
 from .persistence.db import Database
 from .persistence.seed import sembrar, sembrar_complementos
 from .persistence import repositorios as R
-from .services.notificador import NotificadorMultiCanal
+from .services.notificador import NotificadorMultiCanal, CanalCorreo
 from .services.notificacion_service import NotificacionService
 from .services.inventario_service import InventarioService
 from .services.cliente_service import ClienteService
@@ -17,7 +17,7 @@ from .services.portal_service import PortalService
 
 
 class Contenedor:
-    def __init__(self, config, notificador=None):
+    def __init__(self, config, notificador=None, correo=None):
         self.db = Database(config["DATABASE"], config.get("DATABASE_URL"))
         if not self.db.postgres and os.environ.get("RENDER"):
             logging.getLogger("autogestion").warning(
@@ -37,6 +37,7 @@ class Contenedor:
         self.compras = CompraService(R.ProveedorRepositorio(self.db), R.CompraRepositorio(self.db), self.inventario, self.db)
         self.auth = AuthService(R.UsuarioRepositorio(self.db), config["SECRET_KEY"], config.get("JWT_HORAS", 8), clientes, vehiculos)
         self.auth.registro_clientes = self.clientes
+        self.auth.correo = correo if correo is not None else CanalCorreo()
         self.citas = CitaService(self.db, clientes, vehiculos, self.clientes, self.ordenes, self.auth, self.notificaciones)
         self.portal = PortalService(self.db, clientes, vehiculos, ordenes, self.inventario, self.notificaciones)
         self.reportes = ReporteService(ordenes, self.inventario, self.compras)
