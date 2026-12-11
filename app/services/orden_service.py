@@ -44,7 +44,7 @@ class OrdenService:
                 if str(srv.get("descripcion", "")).strip():
                     self._servicio(orden, srv.get("descripcion"), srv.get("valor"))
             cliente = self.clientes.por_id(vehiculo.cliente_id)
-            self.notificaciones.orden_creada(cliente, orden, vehiculo)
+            self.notificaciones.orden_creada(cliente, self.obtener(orden.id), vehiculo)
         return self.obtener(orden.id)
 
     def _consumir(self, orden, repuesto_id, cantidad):
@@ -82,7 +82,22 @@ class OrdenService:
             raise DatoInvalidoError("La orden no tiene repuestos ni servicios para facturar.")
         with self.db.transaccion():
             self.ordenes.facturar(oid, self.ordenes.siguiente_factura(), ahora())
-        return self.obtener(oid)
+            orden = self.obtener(oid)
+            vehiculo, cliente = self._dueno(orden)
+            self.notificaciones.factura_generada(cliente, orden, vehiculo)
+        return orden
+
+    def _dueno(self, orden):
+        vehiculo = self.vehiculos.por_placa(orden.placa)
+        return vehiculo, self.clientes.por_id(vehiculo.cliente_id)
+
+    def enviar_documento(self, oid, tipo, cliente_id=None):
+        """Manda la cotización o la factura en PDF al correo del cliente. Un cliente solo puede pedir las suyas."""
+        orden = self.obtener(oid)
+        vehiculo, cliente = self._dueno(orden)
+        if cliente_id is not None and cliente.id != cliente_id:
+            raise NoEncontradoError("Orden no encontrada.")
+        return self.notificaciones.enviar_documento(cliente, orden, vehiculo, tipo)
 
     def agregar_repuesto(self, oid, repuesto_id, cantidad):
         orden = self.obtener(oid)
@@ -105,8 +120,7 @@ class OrdenService:
         with self.db.transaccion():
             self.ordenes.actualizar_estado(oid, estado)
             orden.estado = estado
-            vehiculo = self.vehiculos.por_placa(orden.placa)
-            cliente = self.clientes.por_id(vehiculo.cliente_id)
+            vehiculo, cliente = self._dueno(orden)
             self.notificaciones.estado_cambiado(cliente, orden, vehiculo)
         return self.obtener(oid)
 

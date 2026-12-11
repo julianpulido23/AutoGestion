@@ -105,16 +105,24 @@ class CanalCorreo(Canal):
     def configurado(self):
         return bool((self.brevo and self.remitente) or (self.gmail and self.clave))
 
-    def enviar(self, cliente, titulo, mensaje):
-        self.enviar_correo(cliente.correo, cliente.nombre, f"{NOMBRE_TALLER} · {titulo}",
-                           f"Hola {cliente.nombre},\n\n{mensaje}\n\n{NOMBRE_TALLER}")
+    acepta_html = True  # el correo lleva diseño HTML y puede llevar PDF adjuntos
 
-    def enviar_correo(self, destino, nombre, asunto, texto, html=None):
+    def enviar(self, cliente, titulo, mensaje, html=None, adjuntos=None, texto=None):
+        if not cliente.correo:
+            raise ValueError("El cliente no tiene correo registrado.")
+        self.enviar_correo(cliente.correo, cliente.nombre, f"{titulo} · {NOMBRE_TALLER}",
+                           texto or f"Hola {cliente.nombre},\n\n{mensaje}\n\n{NOMBRE_TALLER}", html, adjuntos)
+
+    def enviar_correo(self, destino, nombre, asunto, texto, html=None, adjuntos=None):
+        """adjuntos: lista de (nombre_archivo, bytes), por ejemplo [("cotizacion_OS-1042.pdf", b"%PDF...")]."""
+        adjuntos = adjuntos or []
         if self.brevo:
-            datos = {"sender": {"name": NOMBRE_TALLER, "email": self.remitente},
+            datos = {"sender": {"name": NOMBRE_TALLER, "email": self.remitente}, "replyTo": {"email": self.remitente},
                      "to": [{"email": destino, "name": nombre}], "subject": asunto, "textContent": texto}
             if html:
                 datos["htmlContent"] = html
+            if adjuntos:
+                datos["attachment"] = [{"name": n, "content": base64.b64encode(b).decode()} for n, b in adjuntos]
             _post("https://api.brevo.com/v3/smtp/email", datos,
                   {"api-key": self.brevo, "Content-Type": "application/json", "Accept": "application/json"},
                   como_json=True)
@@ -124,16 +132,28 @@ class CanalCorreo(Canal):
         m.set_content(texto)
         if html:
             m.add_alternative(html, subtype="html")
+        for n, b in adjuntos:
+            m.add_attachment(b, maintype="application", subtype="pdf", filename=n)
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=15) as s:
             s.login(self.gmail, self.clave)
             s.send_message(m)
+
+
+def _armar_adjuntos(adjuntos):
+    if callable(adjuntos):
+        try:
+            return adjuntos() or []
+        except Exception as e:  # si el PDF falla, el correo sale igual sin adjunto
+            log.warning("No se pudo generar el PDF adjunto: %s", e)
+            return []
+    return adjuntos or []
 
 
 class INotificadorService(ABC):
     canal = "pantalla"
 
     @abstractmethod
-    def enviar(self, cliente, titulo: str, mensaje: str, al_terminar=None) -> None: ...
+    def enviar(self, cliente, titulo: str, mensaje: str, al_terminar=None, html=None, adjuntos=None, texto=None) -> None: ...
 
     def canales(self) -> dict:
         return {}
@@ -143,7 +163,7 @@ class NotificadorPantalla(INotificadorService):
     """El aviso solo queda en el centro de notificaciones (se usa en las pruebas)."""
     canal = "pantalla"
 
-    def enviar(self, cliente, titulo, mensaje, al_terminar=None):
+    def enviar(self, cliente, titulo, mensaje, al_terminar=None, html=None, adjuntos=None, texto=None):
         log.info("Aviso en pantalla para %s: %s", cliente.nombre, mensaje)
 
 
@@ -158,15 +178,23 @@ class NotificadorMultiCanal(INotificadorService):
     def canales(self):
         return {c.nombre: c.configurado() for c in self.lista}
 
-    def enviar(self, cliente, titulo, mensaje, al_terminar=None):
+    def enviar(self, cliente, titulo, mensaje, al_terminar=None, html=None, adjuntos=None, texto=None):
+        """html/texto/adjuntos solo los usa el correo; WhatsApp y SMS reciben el mensaje corto.
+        adjuntos puede ser una función: así el PDF se arma en el hilo y no demora la respuesta."""
         def _tarea():
+            archivos = None
             resultado = {}
             for c in self.lista:
                 if not c.configurado():
                     resultado[c.nombre] = "no configurado"
                     continue
                 try:
-                    c.enviar(cliente, titulo, mensaje)
+                    if getattr(c, "acepta_html", False):
+                        if archivos is None:
+                            archivos = _armar_adjuntos(adjuntos)
+                        c.enviar(cliente, titulo, mensaje, html=html, adjuntos=archivos, texto=texto)
+                    else:
+                        c.enviar(cliente, titulo, mensaje)
                     resultado[c.nombre] = "enviado"
                 except Exception as e:  # el aviso en pantalla nunca se pierde por un fallo externo
                     log.warning("Fallo enviando %s a %s: %s", c.nombre, cliente.nombre, e)

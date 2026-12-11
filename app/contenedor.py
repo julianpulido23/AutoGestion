@@ -29,15 +29,18 @@ class Contenedor:
             sembrar_complementos(self.db)
         clientes, vehiculos = R.ClienteRepositorio(self.db), R.VehiculoRepositorio(self.db)
         repuestos, ordenes = R.RepuestoRepositorio(self.db), R.OrdenRepositorio(self.db)
-        self.notificaciones = NotificacionService(R.NotificacionRepositorio(self.db), notificador or NotificadorMultiCanal())
+        correo = correo if correo is not None else CanalCorreo()
+        self.notificaciones = NotificacionService(R.NotificacionRepositorio(self.db), notificador or NotificadorMultiCanal(),
+                                                  correo=correo)
         self.inventario = InventarioService(repuestos, self.db)
+        self.notificaciones.nombres_repuestos = lambda: {r.id: (r.codigo, r.nombre) for r in self.inventario.listar()}
         self.clientes = ClienteService(clientes, vehiculos, ordenes, self.db)
         self.ordenes = OrdenService(ordenes, vehiculos, clientes, self.inventario, self.notificaciones, self.db,
                                     registro_clientes=self.clientes)
         self.compras = CompraService(R.ProveedorRepositorio(self.db), R.CompraRepositorio(self.db), self.inventario, self.db)
         self.auth = AuthService(R.UsuarioRepositorio(self.db), config["SECRET_KEY"], config.get("JWT_HORAS", 8), clientes, vehiculos)
         self.auth.registro_clientes = self.clientes
-        self.auth.correo = correo if correo is not None else CanalCorreo()
+        self.auth.correo = correo
         self.citas = CitaService(self.db, clientes, vehiculos, self.clientes, self.ordenes, self.auth, self.notificaciones)
         self.portal = PortalService(self.db, clientes, vehiculos, ordenes, self.inventario, self.notificaciones)
         self.reportes = ReporteService(ordenes, self.inventario, self.compras)

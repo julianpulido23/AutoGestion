@@ -943,11 +943,12 @@
   const docParte = (titulo, filas) => `<div class="doc-party"><div class="doc-label">${titulo}</div>${filas.filter((f) => f[1]).map(([k, v]) => `<div><span>${k}</span><b>${esc(v)}</b></div>`).join('')}</div>`;
   const docTotales = (filas) => `<div class="doc-totals">${filas.map(([k, v, fuerte]) => `<div class="${fuerte ? 'grand' : ''}"><span>${k}</span><b>${money(v)}</b></div>`).join('')}</div>`;
 
-  function vistaDocumento(titulo, archivo, html) {
+  function vistaDocumento(titulo, archivo, html, envio = null) {
     const m = modal({
       titulo, sub: 'Vista previa del documento. Descárguelo en PDF o imprímalo.', xl: true,
       cuerpo: `<div class="doc-preview"><div id="doc-zona">${html}</div></div>`,
       pie: `<button class="btn btn-light" data-close>Cerrar</button>
+        ${envio ? `<button class="btn btn-soft" id="doc-mail">${icon('send')}Enviar al correo</button>` : ''}
         <button class="btn btn-soft" id="doc-print">${icon('printer')}Imprimir</button>
         <button class="btn btn-primary" id="doc-pdf">${icon('download')}Descargar PDF</button>`,
     });
@@ -963,6 +964,14 @@
         }).from($('#doc-zona .doc', m)).save();
         toast(`PDF descargado: ${archivo}`);
       } catch (err) { toast('No se pudo generar el PDF.', 'err'); }
+      finally { b.disabled = false; }
+    };
+    if (envio) $('#doc-mail', m).onclick = async (e) => {
+      const b = e.currentTarget; b.disabled = true;
+      try {
+        const r = await Api.post(envio.ruta, { tipo: envio.tipo });
+        toast(`Enviado en PDF a ${r.correo}`);
+      } catch (err) { toast(err.message, 'err'); }
       finally { b.disabled = false; }
     };
     $('#doc-print', m).onclick = () => {
@@ -1029,8 +1038,10 @@
     return docBase({ tipo: factura ? 'Factura de venta' : 'Cotización', numero: factura ? o.numero_factura : `COT-${o.codigo.slice(3)}`,
       fechaDoc: factura ? o.fecha_factura : hoyTxt(), partes, cuerpo, nota });
   }
-  const pdfCotizacion = (o) => vistaDocumento(`Cotización · ${o.codigo}`, `cotizacion_${o.codigo}.pdf`, docOrden(o, 'cotizacion'));
-  const pdfFactura = (o) => vistaDocumento(`Factura ${o.numero_factura}`, `factura_${o.numero_factura}_${o.codigo}.pdf`, docOrden(o, 'factura'));
+  const envioDoc = (o, tipo) => (Api.modo === 'servidor'
+    ? { tipo, ruta: S.usuario?.rol === 'Cliente' ? `/mi-cuenta/ordenes/${o.id}/enviar` : `/ordenes/${o.id}/enviar` } : null);
+  const pdfCotizacion = (o) => vistaDocumento(`Cotización · ${o.codigo}`, `cotizacion_${o.codigo}.pdf`, docOrden(o, 'cotizacion'), envioDoc(o, 'cotizacion'));
+  const pdfFactura = (o) => vistaDocumento(`Factura ${o.numero_factura}`, `factura_${o.numero_factura}_${o.codigo}.pdf`, docOrden(o, 'factura'), envioDoc(o, 'factura'));
 
   async function pdfCompra(id) {
     let c;
@@ -1131,7 +1142,7 @@
           </tbody></table></div>
       </div>
       <div class="card card-pad">
-        <div class="card-head"><div><h3 class="card-title">Solicitudes de cotización</h3><p class="card-sub">Responda con el valor y el cliente lo ve en su cuenta y recibe el aviso.</p></div></div>
+        <div class="card-head"><div><h3 class="card-title">Solicitudes de cotización</h3><p class="card-sub">Responda con el valor: el cliente lo ve en su cuenta y le llega la cotización en PDF a su correo.</p></div></div>
         ${S.solicitudes.map((s) => `<div class="quote-item">
           <div class="quote-top"><b>#${s.id} · ${esc(s.cliente)}</b>${s.placa ? ` <span class="plate">${esc(s.placa)}</span>` : ''} <span class="badge ${s.estado === 'Respondida' ? 'b-green' : 'b-orange'}">${esc(s.estado)}</span><span class="td-sub" style="margin-left:auto">${esc(s.telefono)} · ${fecha(s.creado)}</span></div>
           <p>${esc(s.descripcion).replace(/\n/g, '<br>')}</p>
@@ -1407,6 +1418,7 @@
       }
     });
     window.addEventListener('hashchange', () => {
+      if (location.hash.startsWith('#restablecer=')) { location.reload(); return; }
       if (S.usuario?.rol === 'Cliente') return;
       cerrarModal();
       document.body.classList.remove('nav-open');
@@ -1452,7 +1464,9 @@
       entrar: ['Iniciar sesión', 'Ingrese con su correo y su contraseña.'],
       agendar: ['Agendar cita', 'Para agendar su cita, inicie sesión con su cuenta. Si todavía no tiene, regístrese: es rápido.'],
       registro: ['Registrarse', paraCita ? 'Cree su cuenta y enseguida agenda su cita.' : 'Cree su cuenta para seguir sus carros, agendar citas y ver sus facturas.'],
-      recuperar: ['Recuperar contraseña', 'Confirme su cédula y la placa de su carro, y escriba una contraseña nueva.'],
+      recuperar: ['Recuperar contraseña', 'Escriba el correo de su cuenta y le enviaremos un enlace para crear una contraseña nueva.'],
+      cedula: ['Recuperar con cédula y placa', 'Confirme su cédula y la placa de su carro, y escriba una contraseña nueva.'],
+      restablecer: ['Crear contraseña nueva', 'Escriba su contraseña nueva dos veces.'],
       consultar: ['Consultar orden', 'Escriba la placa de su carro para ver en qué va.'],
     };
     const anio = new Date().getFullYear() + 1;
@@ -1478,12 +1492,14 @@
           <div class="section-label full">Contraseña</div>
           ${claves(false)}
         </div>`,
-      recuperar: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
+      recuperar: `<div class="field"><label>Correo de su cuenta</label><input name="ident" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="nombre@gmail.com"><div class="hint">También puede escribir su cédula o la placa de su carro.</div></div><div id="recuperar-res"></div>`,
+      restablecer: `<div id="restablecer-info"></div>${claves(true)}`,
+      cedula: `<div class="field"><label>Cédula</label><input name="documento" required inputmode="numeric" maxlength="13" placeholder="Ej.: 1090456123"></div>
         <div class="field"><label>Placa de su carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div>
         ${claves(true)}`,
       consultar: `<div class="field"><label>Placa del carro</label><input name="placa" required placeholder="ABC-123" style="text-transform:uppercase"></div><div id="consulta-res"></div>`,
     };
-    const botones = { entrar: 'Ingresar', agendar: 'Ingresar y agendar', registro: paraCita ? 'Registrarme y agendar' : 'Registrarme', recuperar: 'Guardar contraseña nueva', consultar: 'Consultar' };
+    const botones = { entrar: 'Ingresar', agendar: 'Ingresar y agendar', registro: paraCita ? 'Registrarme y agendar' : 'Registrarme', recuperar: 'Enviarme el enlace', cedula: 'Guardar contraseña nueva', restablecer: 'Guardar y entrar', consultar: 'Consultar' };
     const pie = {
       entrar: `<p class="login-registro">¿No tiene cuenta? <button type="button" class="link" data-login="registro">Registrarse</button></p>
               <div class="login-or"><span>¿Es cliente del taller?</span></div>
@@ -1492,6 +1508,7 @@
                 <button type="button" data-login="agendar">${icon('clock')}<b>Agendar cita</b><small>Elija día y hora</small></button>
               </div>`,
       agendar: `<p class="login-registro">¿No tiene cuenta? <button type="button" class="link" data-login="registro">Registrarse</button></p>`,
+      recuperar: `<p class="login-registro">¿No tiene acceso a ese correo? <button type="button" class="link" data-login="cedula">Use su cédula y placa</button></p>`,
       registro: `<p class="login-registro">¿Ya tiene cuenta? <button type="button" class="link" data-login="${paraCita ? 'agendar' : 'entrar'}">Iniciar sesión</button></p>`,
     };
     $('#app').innerHTML = `
@@ -1511,10 +1528,15 @@
     $$('[data-login]').forEach((b) => {
       b.onclick = () => {
         const destino = b.dataset.login;
-        S.despuesFijo = destino === 'registro' || destino === 'recuperar';
+        S.despuesFijo = ['registro', 'recuperar', 'cedula'].includes(destino);
         vistaLogin(destino);
       };
     });
+    if (modo === 'restablecer') {
+      Api.post('/auth/restablecer/revisar', { token: S.tokenRecuperar })
+        .then((r) => { $('#restablecer-info').innerHTML = `<p class="login-help">Hola ${esc(r.nombre)}, esta será la contraseña nueva de la cuenta <b>${esc(r.correo)}</b>.</p>`; })
+        .catch((err) => { S.tokenRecuperar = null; vistaLogin('recuperar'); formError($('#f-login'), err.message); });
+    }
     $('#f-login').onsubmit = async (e) => {
       e.preventDefault();
       const f = e.target;
@@ -1539,6 +1561,19 @@
           S.usuario = r.usuario;
           toast(r.confirmacion === 'enviando' ? `¡Cuenta creada! Le enviamos un correo a ${r.usuario.correo} para confirmarla.` : '¡Cuenta creada! Bienvenido.');
         } else if (modo === 'recuperar') {
+          const b = $('[type=submit]', f); b.disabled = true;
+          try {
+            const r = await Api.post('/auth/olvido', { correo: d.ident });
+            $('.form-error', f)?.remove();
+            $('#recuperar-res').innerHTML = `<div class="consulta"><p><b>Revise su correo.</b> ${esc(r.mensaje)}</p><p class="login-help">El enlace sirve durante 1 hora.</p></div>`;
+            b.textContent = 'Enviar otra vez';
+          } finally { b.disabled = false; }
+          return;
+        } else if (modo === 'restablecer') {
+          S.usuario = await Api.restablecer(S.tokenRecuperar, d.clave);
+          S.tokenRecuperar = null;
+          toast('¡Listo! Su contraseña quedó cambiada.');
+        } else if (modo === 'cedula') {
           const r = await Api.post('/auth/recuperar', { documento: d.documento, placa: d.placa, clave: d.clave });
           S.despuesFijo = true; vistaLogin(S.despues === 'cita' ? 'agendar' : 'entrar');
           $('[name=correo]').value = r.correo; toast(r.creada ? `Cuenta creada con el correo ${r.correo}. Ya puede ingresar.` : 'Contraseña actualizada. Ya puede ingresar.'); return;
@@ -1724,6 +1759,11 @@
       history.replaceState(null, '', location.pathname);
       setTimeout(() => toast(ok ? '¡Listo! Su correo quedó confirmado.' : 'El enlace no es válido o ya venció. Entre a su cuenta y pida otro.', ok ? undefined : 'err'), 300);
       if (ok && S.usuario) S.usuario.correo_confirmado = true;
+    }
+    if (location.hash.startsWith('#restablecer=')) {
+      S.tokenRecuperar = decodeURIComponent(location.hash.slice('#restablecer='.length));
+      history.replaceState(null, '', location.pathname);
+      vistaLogin('restablecer'); return;
     }
     if (!S.usuario) { vistaLogin(); return; }
     try { await iniciarApp(); }

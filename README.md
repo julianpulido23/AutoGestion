@@ -39,6 +39,20 @@ Para que se envíen solos al cambiar el estado de una orden, agregue estas varia
 | WhatsApp y SMS | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_SMS_FROM`, `TWILIO_WHATSAPP_FROM` | Cuenta de [Twilio](https://www.twilio.com) (la prueba gratis solo envía a números verificados; WhatsApp usa el *sandbox* de Twilio) |
 | Correo | `BREVO_API_KEY`, `CORREO_REMITENTE` | Cuenta gratis de [Brevo](https://www.brevo.com) con su Gmail verificado como remitente. Se usa API HTTP porque Render gratis bloquea el envío por SMTP |
 | Correo (en un PC o servidor propio) | `GMAIL_USUARIO`, `GMAIL_CLAVE_APP` | Contraseña de aplicación de Google |
+| Avisos al taller (opcional) | `CORREO_TALLER` | Correo donde el taller recibe las citas y solicitudes de cotización nuevas (si no se pone, se usa `CORREO_REMITENTE`) |
+
+Correos que envía la app cuando el correo está configurado:
+
+| Momento | Correo | Adjunto |
+|---|---|---|
+| Registro | Bienvenida con botón para confirmar el correo | |
+| ¿Olvidó su contraseña? | Enlace para crear una contraseña nueva (sirve 1 hora y una sola vez) y aviso de "contraseña cambiada" | |
+| Orden creada y cada cambio de estado | Barra de avance (Diagnóstico → Reparación → Listo → Entregado) con los datos de la orden | Cotización PDF al crear la orden y al entrar a reparación; factura o cotización al estar listo; factura al entregar |
+| Factura generada | Número y total de la factura | Factura PDF |
+| Cotización respondida | Respuesta y valor del taller | Cotización PDF |
+| Cita agendada, confirmada o cancelada | Fecha, hora y placa | |
+| Botón "Enviar al correo" en la cotización o la factura | El documento pedido | Cotización o factura PDF |
+| Cita o solicitud de cotización nueva | Aviso interno para el taller | |
 
 Requisitos no funcionales:
 

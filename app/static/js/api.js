@@ -40,7 +40,7 @@ const Api = (() => {
     let data = null;
     try { data = await r.json(); } catch (e) { /* sin cuerpo */ }
     if (!r.ok) {
-      if (r.status === 401 && path !== '/auth/login') { cerrarSesion(); location.reload(); }
+      if (r.status === 401 && !/^\/auth\/(login|olvido|restablecer)/.test(path)) { cerrarSesion(); location.reload(); }
       throw new ApiError(r.status, data?.error || 'error', data?.mensaje || 'No se pudo completar la solicitud.');
     }
     return data;
@@ -55,6 +55,11 @@ const Api = (() => {
     const d = await request('POST', '/auth/registro', datos);
     token = d.token; store.set(TOKEN_KEY, token);
     return d;
+  }
+  async function restablecer(t, clave) {
+    const d = await request('POST', '/auth/restablecer', { token: t, clave });
+    token = d.token; store.set(TOKEN_KEY, token);
+    return d.usuario;
   }
   async function agendar(datos) {
     const d = await request('POST', '/citas', datos);
@@ -83,7 +88,7 @@ const Api = (() => {
   }
 
   return {
-    ApiError, detectar, login, registro, agendar, usuarioActual, cerrarSesion, descargarCsv,
+    ApiError, detectar, login, registro, restablecer, agendar, usuarioActual, cerrarSesion, descargarCsv,
     get modo() { return modo; },
     get salud() { return salud; },
     get: (p) => request('GET', p),

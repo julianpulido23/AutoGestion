@@ -54,3 +54,10 @@ def listar_solicitudes():
 @requiere_jwt()
 def responder_solicitud(sid):
     return jsonify(ag().portal.responder(sid, cuerpo()))
+
+
+@api_bp.post("/mi-cuenta/ordenes/<int:oid>/enviar")
+@requiere_jwt(roles=[CLIENTE])
+def enviarme_documento(oid):
+    """El cliente se manda a su correo la cotización o la factura de una de sus órdenes."""
+    return jsonify(ag().ordenes.enviar_documento(oid, cuerpo().get("tipo", "cotizacion"), g.usuario["cliente_id"]))

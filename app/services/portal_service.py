@@ -81,7 +81,11 @@ class PortalService:
         descripcion = "\n".join(filter(None, [texto, ("Repuestos: " + "; ".join(lineas)) if lineas else ""]))
         sid = self.db.execute("INSERT INTO solicitudes(cliente_id, placa, descripcion, estimado, creado) VALUES (?,?,?,?,?)",
                               (cliente_id, placa, descripcion, estimado, ahora()))
-        return self.obtener(sid)
+        s = self.obtener(sid)
+        self.notificaciones.aviso_taller("Nueva solicitud de cotización", [f"{s['cliente']} pidió una cotización desde su cuenta."],
+                                         [("Cliente", s["cliente"]), ("Celular", s["telefono"]), ("Placa", placa),
+                                          ("Qué necesita", descripcion)])
+        return s
 
     def obtener(self, sid):
         s = self.db.one(self._SQL + "WHERE s.id=?", (sid,))
@@ -106,5 +110,6 @@ class PortalService:
         with self.db.transaccion():
             self.db.execute("UPDATE solicitudes SET estado='Respondida', respuesta=?, valor=?, respondido=? WHERE id=?",
                             (respuesta, valor, ahora(), sid))
-            self.notificaciones.cotizacion_respondida(self.clientes.por_id(s["cliente_id"]), valor, respuesta)
+            v = self.vehiculos.por_placa(s["placa"]) if s.get("placa") else None
+            self.notificaciones.cotizacion_respondida(self.clientes.por_id(s["cliente_id"]), valor, respuesta, s, v)
         return self.obtener(sid)

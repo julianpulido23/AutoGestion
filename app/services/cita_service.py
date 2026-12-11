@@ -101,7 +101,7 @@ class CitaService:
             elif clave:
                 sesion = self.auth.registrar_cliente({"documento": cliente.documento, "placa": placa,
                                                       "correo": datos.get("correo") or cliente.correo, "clave": clave})
-            self.notificaciones.cita_agendada(cliente, placa, fecha, hora)
+            self.notificaciones.cita_agendada(cliente, placa, fecha, hora, motivo)
         cita = self.obtener(cid)
         if sesion:
             cita["token"], cita["usuario"] = sesion
@@ -149,9 +149,12 @@ class CitaService:
     def cambiar_estado(self, cid, estado):
         if estado not in ESTADOS_CITA:
             raise DatoInvalidoError("Estado de cita no válido.")
-        self.obtener(cid)
+        antes = self.obtener(cid)
         self.db.execute("UPDATE citas SET estado=? WHERE id=?", (estado, cid))
-        return self.obtener(cid)
+        cita = self.obtener(cid)
+        if antes["estado"] != estado:
+            self.notificaciones.cita_estado(self.clientes.por_id(cita["cliente_id"]), cita)
+        return cita
 
     def convertir_en_orden(self, cid, datos=None):
         """El vehículo llegó: se crea la orden con el motivo de la cita como diagnóstico inicial."""

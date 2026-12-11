@@ -5,6 +5,7 @@ dueños del vehículo (documento + placa registrados en el taller) y solo ven su
 """
 from datetime import datetime, timedelta, timezone
 from html import escape
+import hashlib
 import logging
 import re
 import threading
@@ -12,6 +13,7 @@ import bcrypt
 import jwt
 from ..domain.excepciones import NoAutorizadoError, DatoInvalidoError, DuplicadoError
 from ..domain.validaciones import normalizar_documento, validar_correo
+from .correos import plantilla, texto_plano
 
 ROL_CLIENTE = "Cliente"
 log = logging.getLogger("autogestion")
@@ -189,6 +191,98 @@ class AuthService:
             return False
         self.usuarios.confirmar_correo(u["id"])
         return True
+
+    # ---- Olvidé mi contraseña: enlace al correo ---------------------------------
+    MINUTOS_RECUPERAR = 60
+
+    @staticmethod
+    def _huella(u):
+        """Huella de la contraseña actual: el enlace deja de servir apenas la contraseña cambia (un solo uso)."""
+        return hashlib.sha256(u["password_hash"].encode()).hexdigest()[:16]
+
+    def token_recuperar(self, u):
+        ahora = datetime.now(timezone.utc)
+        return jwt.encode({"sub": str(u["id"]), "fin": "recuperar", "h": self._huella(u), "iat": ahora,
+                           "exp": ahora + timedelta(minutes=self.MINUTOS_RECUPERAR)}, self.secreto, algorithm="HS256")
+
+    @staticmethod
+    def ocultar_correo(correo):
+        usuario, _, dominio = correo.partition("@")
+        return (usuario[:2] + "•" * max(len(usuario) - 2, 3)) + "@" + dominio
+
+    def _enviar(self, u, asunto, texto, html, asincrono):
+        def _tarea():
+            try:
+                self.correo.enviar_correo(u["correo"], u["nombre"], asunto, texto, html)
+            except Exception as e:
+                log.warning("No se pudo enviar '%s' a %s: %s", asunto, u["correo"], e)
+        if asincrono:
+            threading.Thread(target=_tarea, daemon=True).start()
+        else:
+            _tarea()
+
+    def olvido_clave(self, ident, url_base, asincrono=True):
+        """Envía al correo de la cuenta un enlace para crear una contraseña nueva (sirve 1 hora y una sola vez).
+        La respuesta es la misma exista o no la cuenta, para no revelar qué correos están registrados."""
+        ident = (ident or "").strip()
+        if not ident:
+            raise DatoInvalidoError("Escriba el correo de su cuenta (o su cédula o placa).")
+        if not (self.correo and self.correo.configurado()):
+            raise DatoInvalidoError("El envío de correos no está disponible en este momento. "
+                                    "Use la opción de cédula y placa.")
+        if "@" in ident:
+            u = self.usuarios.por_correo(ident)
+        else:
+            c = self._buscar_cliente(ident)
+            u = self.usuarios.por_cliente(c.id) if c else None
+        respuesta = {"ok": True, "mensaje": "Si hay una cuenta con esos datos, le enviamos un enlace a su correo para "
+                                            "crear una contraseña nueva. Revise también la carpeta de spam."}
+        if not u:
+            return respuesta
+        enlace = url_base.rstrip("/") + "/#restablecer=" + self.token_recuperar(u)
+        titulo = "Cree una contraseña nueva"
+        parrafos = ["Recibimos una solicitud para cambiar la contraseña de su cuenta en AutoGestión.",
+                    "Toque el botón para crear una contraseña nueva. El enlace sirve durante 1 hora y una sola vez."]
+        aviso = "Si usted no pidió este cambio, ignore este correo: su contraseña actual sigue funcionando."
+        html = plantilla(titulo, u["nombre"], parrafos, boton=("Crear contraseña nueva", enlace), aviso=aviso)
+        texto = texto_plano(titulo, u["nombre"], parrafos, boton=("Crear contraseña nueva", enlace), aviso=aviso)
+        self._enviar(u, "Recupere su contraseña · AutoGestión", texto, html, asincrono)
+        return respuesta
+
+    def _usuario_de_recuperar(self, token):
+        try:
+            datos = jwt.decode(token or "", self.secreto, algorithms=["HS256"])
+        except jwt.ExpiredSignatureError:
+            raise NoAutorizadoError("El enlace ya venció (sirve 1 hora). Pida uno nuevo en “¿Olvidó su contraseña?”.")
+        except jwt.InvalidTokenError:
+            raise NoAutorizadoError("El enlace no es válido. Pida uno nuevo en “¿Olvidó su contraseña?”.")
+        u = self.usuarios.por_id(int(datos["sub"])) if datos.get("fin") == "recuperar" else None
+        if not u:
+            raise NoAutorizadoError("El enlace no es válido. Pida uno nuevo en “¿Olvidó su contraseña?”.")
+        if datos.get("h") != self._huella(u):
+            raise NoAutorizadoError("Este enlace ya se usó. Si necesita cambiar la contraseña otra vez, pida un enlace nuevo.")
+        return u
+
+    def revisar_enlace(self, token):
+        u = self._usuario_de_recuperar(token)
+        return {"valido": True, "nombre": u["nombre"].split(" ")[0], "correo": self.ocultar_correo(u["correo"])}
+
+    def restablecer_clave(self, token, clave, asincrono=True):
+        """Guarda la contraseña nueva, confirma el correo (lo abrió desde su bandeja) y entra a la cuenta."""
+        u = self._usuario_de_recuperar(token)
+        clave = self._validar_clave(clave)
+        self.usuarios.cambiar_clave(u["id"], _hash(clave))
+        if not u.get("correo_confirmado"):
+            self.usuarios.confirmar_correo(u["id"])
+        u = self.usuarios.por_id(u["id"])
+        if self.correo and self.correo.configurado():
+            titulo = "Su contraseña fue cambiada"
+            parrafos = [f"La contraseña de su cuenta en AutoGestión se cambió el "
+                        f"{datetime.now(timezone(timedelta(hours=-5))).strftime('%Y-%m-%d a las %H:%M')}."]
+            aviso = "Si usted no hizo este cambio, comuníquese de inmediato con el taller."
+            self._enviar(u, "Contraseña cambiada · AutoGestión", texto_plano(titulo, u["nombre"], parrafos, aviso=aviso),
+                         plantilla(titulo, u["nombre"], parrafos, aviso=aviso), asincrono)
+        return self._token(u), self.publico(u)
 
     def recuperar_clave(self, datos):
         """Restablece la contraseña verificando cédula + placa. Si aún no tenía cuenta, se la crea."""

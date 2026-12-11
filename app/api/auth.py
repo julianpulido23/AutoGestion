@@ -45,6 +45,26 @@ def recuperar_clave():
     return jsonify(ag().auth.recuperar_clave(cuerpo()))
 
 
+@api_bp.post("/auth/olvido")
+def olvido_clave():
+    """Paso 1: el usuario escribe su correo (o cédula o placa) y le llega un enlace."""
+    d = cuerpo()
+    return jsonify(ag().auth.olvido_clave(d.get("correo") or d.get("ident"), request.host_url))
+
+
+@api_bp.post("/auth/restablecer/revisar")
+def revisar_enlace():
+    return jsonify(ag().auth.revisar_enlace(cuerpo().get("token")))
+
+
+@api_bp.post("/auth/restablecer")
+def restablecer_clave():
+    """Paso 2: desde el enlace del correo escribe la contraseña nueva y entra a su cuenta."""
+    d = cuerpo()
+    token, usuario = ag().auth.restablecer_clave(d.get("token"), d.get("clave"))
+    return jsonify(token=token, tipo="Bearer", usuario=usuario)
+
+
 @api_bp.get("/auth/me")
 @requiere_jwt(roles=[PROPIETARIO, MECANICO, CLIENTE])
 def yo():

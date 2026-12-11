@@ -46,3 +46,10 @@ def servicio_orden(oid):
 @requiere_jwt()
 def factura_orden(oid):
     return jsonify(ag().ordenes.facturar(oid).to_dict())
+
+
+@api_bp.post("/ordenes/<int:oid>/enviar")
+@requiere_jwt()
+def enviar_documento_orden(oid):
+    """Envía la cotización o la factura en PDF al correo del cliente."""
+    return jsonify(ag().ordenes.enviar_documento(oid, cuerpo().get("tipo", "cotizacion")))
