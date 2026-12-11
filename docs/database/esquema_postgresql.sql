@@ -121,6 +121,28 @@ CREATE TABLE IF NOT EXISTS movimientos (
     referencia TEXT NOT NULL,
     fecha TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fotos (
+    id SERIAL PRIMARY KEY,
+    orden_id INTEGER NOT NULL REFERENCES ordenes(id),
+    tipo TEXT NOT NULL DEFAULT 'Ingreso',
+    nota TEXT NOT NULL DEFAULT '',
+    imagen TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS historial_estados (
+    id SERIAL PRIMARY KEY,
+    orden_id INTEGER NOT NULL REFERENCES ordenes(id),
+    estado TEXT NOT NULL,
+    usuario TEXT NOT NULL DEFAULT '',
+    fecha TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recordatorios (
+    id SERIAL PRIMARY KEY,
+    tipo TEXT NOT NULL,
+    referencia TEXT NOT NULL,
+    cliente_id INTEGER REFERENCES clientes(id),
+    fecha TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notificaciones (
     id SERIAL PRIMARY KEY,
     tipo TEXT NOT NULL,
@@ -133,3 +155,21 @@ CREATE TABLE IF NOT EXISTS notificaciones (
     leida INTEGER NOT NULL DEFAULT 0,
     fecha TEXT NOT NULL
 );
+
+-- Columnas agregadas en versiones posteriores (la app las agrega sola si faltan)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS cliente_id INTEGER;
+ALTER TABLE repuestos ADD COLUMN IF NOT EXISTS precio_venta INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS numero_factura TEXT;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS fecha_factura TEXT;
+ALTER TABLE notificaciones ADD COLUMN IF NOT EXISTS entregas TEXT NOT NULL DEFAULT '';
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS correo_confirmado INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS aprobacion TEXT NOT NULL DEFAULT 'Pendiente';
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS aprobacion_fecha TEXT;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS aprobacion_nota TEXT NOT NULL DEFAULT '';
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS mecanico_id INTEGER;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS fecha_entrega TEXT;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS calificacion INTEGER;
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS comentario TEXT NOT NULL DEFAULT '';
+ALTER TABLE ordenes ADD COLUMN IF NOT EXISTS calificado TEXT;
+ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS decision TEXT NOT NULL DEFAULT '';
+ALTER TABLE solicitudes ADD COLUMN IF NOT EXISTS decidido TEXT;
