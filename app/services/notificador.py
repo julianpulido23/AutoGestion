@@ -94,9 +94,11 @@ class CanalWhatsApp(_Twilio):
         # con una plantilla propia con {{1}} = título y {{2}} = mensaje, ponga TWILIO_WHATSAPP_VARIABLES=1.
         self.plantilla = env.get("TWILIO_WHATSAPP_CONTENT_SID", "").strip()
         self.variables = env.get("TWILIO_WHATSAPP_VARIABLES", "0").strip() == "1"
+        # WHATSAPP_AUTOMATICO=0 apaga el envío automático por Twilio (el taller avisa con el botón "Abrir WhatsApp").
+        self.activo = env.get("WHATSAPP_AUTOMATICO", "1").strip() != "0"
 
     def configurado(self):
-        return bool(self.sid and self.token and self.origen)
+        return bool(self.activo and self.sid and self.token and self.origen)
 
     def enviar(self, cliente, titulo, mensaje):
         origen = self.origen if self.origen.startswith("whatsapp:") else f"whatsapp:{self.origen}"

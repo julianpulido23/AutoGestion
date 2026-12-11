@@ -628,3 +628,8 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .doc-sign img.doc-firma { bottom: 30px; height: 50px; }
 .doc-sign b { display: block; color: #0f172a; font-size: 10px; }
 .doc-sign small { display: block; font-size: 9px; color: #7b8798; margin-top: 1px; }
+/* Aviso por WhatsApp con el mensaje en español */
+.wa-preview { background: #e7fbe9; border: 1px solid #b7ebc0; border-radius: 10px 10px 10px 2px; padding: 12px 14px; font-size: 11.5px; line-height: 1.55; color: #12301a; white-space: normal; }
+.btn-wa { background: #25d366; color: #fff; text-decoration: none; }
+.btn-wa:hover { background: #1ebe5b; }
+.btn-wa svg { stroke: #fff; }

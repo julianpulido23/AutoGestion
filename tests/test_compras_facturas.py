@@ -126,3 +126,10 @@ def test_whatsapp_con_plantilla_de_twilio(monkeypatch):
     assert "Su carro está listo" in enviados[-1]["ContentVariables"]
     N.CanalWhatsApp({**env, "TWILIO_WHATSAPP_CONTENT_SID": ""}).enviar(cliente, "Listo", "Su carro está listo")
     assert "Su carro está listo" in enviados[-1]["Body"]
+
+
+def test_whatsapp_automatico_se_puede_apagar():
+    from app.services.notificador import CanalWhatsApp
+    env = {"TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": "t", "TWILIO_WHATSAPP_FROM": "+17372508034"}
+    assert CanalWhatsApp(env).configurado()
+    assert not CanalWhatsApp({**env, "WHATSAPP_AUTOMATICO": "0"}).configurado()

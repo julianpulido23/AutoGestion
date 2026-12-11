@@ -749,9 +749,43 @@
       if (!(await confirmar('Cerrar orden sin consumos', '¿Desea cerrar la orden sin consumos de repuestos? El cliente será notificado de que su vehículo está listo.', 'Sí, marcar como listo'))) { despues?.(); return; }
       try { await Api.patch(`/ordenes/${o.id}/estado`, { estado, confirmar_sin_consumos: true }); } catch (e2) { toast(e2.message, 'err'); return; }
     }
-    toast(`${o.codigo}: ${estado}. Cliente notificado.`);
+    toast(`${o.codigo}: ${estado}. Le enviamos el correo al cliente.`);
     await refrescar();
-    despues?.();
+    avisoWhatsApp(S.ordenes.find((x) => x.id === o.id) || { ...o, estado }, despues);
+  }
+
+  /* Aviso por WhatsApp en español con el estado real del carro: abre el chat del cliente con el mensaje listo
+     (desde el WhatsApp del taller) y se envía con un toque. Gratis y sin plantillas de Twilio. */
+  const FRASE_ESTADO = {
+    'En Diagnóstico': 'está en diagnóstico: nuestros mecánicos lo están revisando para saber qué necesita.',
+    'En Reparación': 'ya está en reparación. Le avisaremos apenas esté listo.',
+    'Listo para Entrega': '¡ya está listo! Puede pasar a recogerlo.',
+    Entregado: 'fue entregado. ¡Gracias por confiar en nosotros!',
+  };
+  function textoWhatsApp(o) {
+    const v = vehiculo(o.placa) || {};
+    const c = v.cliente || {};
+    const total = o.estado === 'Listo para Entrega' && o.total ? ` Total a pagar: ${money(o.total)}.` : '';
+    return `Hola ${(c.nombre || '').split(' ')[0]}, le escribimos de ${TALLER.nombre}. 🚗\n\n`
+      + `Su ${[v.marca, v.modelo].filter(Boolean).join(' ')} de placa ${o.placa} (orden ${o.codigo}) ${FRASE_ESTADO[o.estado] || `está en estado: ${o.estado}.`}${total}\n\n`
+      + `Puede ver el detalle en ${location.origin}\n\n${TALLER.representante}\nRepresentante de ${TALLER.nombre}`;
+  }
+  function avisoWhatsApp(o, despues) {
+    const c = vehiculo(o.placa)?.cliente;
+    if (!c?.telefono) { despues?.(); return; }
+    const texto = textoWhatsApp(o);
+    const m = modal({
+      titulo: 'Avisar al cliente por WhatsApp', sub: `${esc(c.nombre)} · ${esc(c.telefono)}`,
+      cuerpo: `<div class="wa-preview">${esc(texto).replace(/\n/g, '<br>')}</div>
+        <p class="card-sub" style="margin-top:10px">Se abre WhatsApp con este mensaje listo; solo toque <b>Enviar</b>.</p>`,
+      pie: `<button class="btn btn-light" id="wa-no">Ahora no</button>
+        <a class="btn btn-wa" id="wa-si" target="_blank" rel="noopener" href="https://wa.me/${telIntl(c.telefono)}?text=${encodeURIComponent(texto)}">${icon('whatsapp')}Abrir WhatsApp</a>`,
+    });
+    let hecho = false;
+    const seguir = () => { if (hecho) return; hecho = true; cerrarModal(); despues?.(); };
+    $('#wa-no', m).onclick = seguir;
+    $('#wa-si', m).addEventListener('click', () => setTimeout(seguir, 300));
+    m.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) seguir(); });
   }
 
   function modalRegistrarCliente() {
