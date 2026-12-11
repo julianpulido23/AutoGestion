@@ -17,6 +17,7 @@ import os
 import re
 import smtplib
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
@@ -37,8 +38,12 @@ def telefono_internacional(telefono: str) -> str:
 def _post(url, datos, cabeceras, como_json=False):
     cuerpo = json.dumps(datos).encode() if como_json else urllib.parse.urlencode(datos).encode()
     req = urllib.request.Request(url, data=cuerpo, headers=cabeceras, method="POST")
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return r.status
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status
+    except urllib.error.HTTPError as e:  # el detalle (p. ej. el código de error de Twilio) queda en el registro
+        detalle = e.read().decode("utf-8", "replace")[:500]
+        raise RuntimeError(f"HTTP {e.code}: {detalle}") from None
 
 
 class Canal(ABC):
@@ -53,8 +58,8 @@ class Canal(ABC):
 
 class _Twilio(Canal):
     def __init__(self, env):
-        self.sid = env.get("TWILIO_ACCOUNT_SID", "")
-        self.token = env.get("TWILIO_AUTH_TOKEN", "")
+        self.sid = env.get("TWILIO_ACCOUNT_SID", "").strip()
+        self.token = env.get("TWILIO_AUTH_TOKEN", "").strip()
 
     def _mandar(self, origen, destino, mensaje):
         auth = base64.b64encode(f"{self.sid}:{self.token}".encode()).decode()
@@ -82,7 +87,7 @@ class CanalWhatsApp(_Twilio):
 
     def __init__(self, env=os.environ):
         super().__init__(env)
-        self.origen = env.get("TWILIO_WHATSAPP_FROM", "")
+        self.origen = env.get("TWILIO_WHATSAPP_FROM", "").replace(" ", "").strip()
 
     def configurado(self):
         return bool(self.sid and self.token and self.origen)
