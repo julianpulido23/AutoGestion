@@ -93,3 +93,21 @@ def test_cambioDeEstado_notificaAlClientePorLosCanales(app, client, auth):
 
 def test_telefono_internacional():
     assert telefono_internacional("300 555 0184") == "+573005550184"
+
+
+def test_quitar_repuesto_y_servicio_de_la_orden_por_error(client, auth, ag):
+    o = client.get("/api/v1/ordenes/3", headers=auth).get_json()
+    det, srv = o["detalles"][0], o["servicios"][0]
+    stock_antes = ag.inventario.obtener(det["repuesto_id"]).stock
+    r = client.delete(f"/api/v1/ordenes/3/repuestos/{det['id']}", headers=auth)
+    assert r.status_code == 200 and not any(d["id"] == det["id"] for d in r.get_json()["detalles"])
+    assert ag.inventario.obtener(det["repuesto_id"]).stock == stock_antes + det["cantidad"]   # vuelve al inventario
+    r = client.delete(f"/api/v1/ordenes/3/servicios/{srv['id']}", headers=auth)
+    assert r.status_code == 200 and r.get_json()["total"] == o["total"] - det["subtotal"] - srv["valor"]
+    assert client.delete(f"/api/v1/ordenes/3/servicios/{srv['id']}", headers=auth).status_code == 404
+
+
+def test_no_se_quita_nada_de_una_orden_facturada(client, auth):
+    o = client.get("/api/v1/ordenes/1", headers=auth).get_json()
+    r = client.delete(f"/api/v1/ordenes/1/servicios/{o['servicios'][0]['id']}", headers=auth)
+    assert r.status_code == 400 and "facturada" in r.get_json()["mensaje"]

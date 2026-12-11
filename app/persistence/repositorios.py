@@ -135,6 +135,18 @@ class OrdenRepositorio:
     def facturar(self, oid, numero, fecha):
         self.db.execute("UPDATE ordenes SET numero_factura=?, fecha_factura=? WHERE id=?", (numero, fecha, oid))
 
+    def quitar_detalle(self, oid, did):
+        fila = self.db.one("SELECT * FROM detalle_consumo WHERE id=? AND orden_id=?", (did, oid))
+        if fila:
+            self.db.execute("DELETE FROM detalle_consumo WHERE id=?", (did,))
+        return fila
+
+    def quitar_servicio(self, oid, sid):
+        fila = self.db.one("SELECT * FROM servicios_orden WHERE id=? AND orden_id=?", (sid, oid))
+        if fila:
+            self.db.execute("DELETE FROM servicios_orden WHERE id=?", (sid,))
+        return fila
+
     def agregar_detalle(self, d: DetalleConsumo):
         return self.db.execute(
             "INSERT INTO detalle_consumo(orden_id, repuesto_id, cantidad, subtotal, fecha) VALUES (?,?,?,?,?)",

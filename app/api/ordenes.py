@@ -53,3 +53,16 @@ def factura_orden(oid):
 def enviar_documento_orden(oid):
     """Envía la cotización o la factura en PDF al correo del cliente."""
     return jsonify(ag().ordenes.enviar_documento(oid, cuerpo().get("tipo", "cotizacion")))
+
+
+@api_bp.delete("/ordenes/<int:oid>/servicios/<int:sid>")
+@requiere_jwt()
+def quitar_servicio_orden(oid, sid):
+    return jsonify(ag().ordenes.quitar_servicio(oid, sid).to_dict())
+
+
+@api_bp.delete("/ordenes/<int:oid>/repuestos/<int:did>")
+@requiere_jwt()
+def quitar_repuesto_orden(oid, did):
+    """Quita un repuesto puesto por error; las unidades vuelven al inventario."""
+    return jsonify(ag().ordenes.quitar_repuesto(oid, did).to_dict())

@@ -618,3 +618,13 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .modal-back { grid-template-columns: minmax(0, 1fr); }
 .modal { justify-self: center; min-width: 0; }
 .modal-body { min-width: 0; }
+
+/* Quitar servicios o repuestos puestos por error en una orden */
+.td-quitar { text-align: right; width: 1%; white-space: nowrap; }
+.btn-quitar { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; font: inherit; font-size: 10px; font-weight: 700; border-radius: 6px; padding: 4px 8px; cursor: pointer; }
+.btn-quitar:hover { background: #fee2e2; }
+.btn-quitar svg { width: 11px; height: 11px; }
+/* Firma del representante del taller en cotizaciones y facturas */
+.doc-sign img.doc-firma { bottom: 30px; height: 50px; }
+.doc-sign b { display: block; color: #0f172a; font-size: 10px; }
+.doc-sign small { display: block; font-size: 9px; color: #7b8798; margin-top: 1px; }

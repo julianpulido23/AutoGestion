@@ -9,6 +9,11 @@ from .correos import dinero
 from .reloj import ahora
 
 LOGO = os.path.join(os.path.dirname(__file__), "..", "static", "img", "logo-autogestion.jpg")
+FIRMA = os.path.join(os.path.dirname(__file__), "..", "static", "img", "firma-representante.png")
+
+
+def representante():
+    return os.environ.get("REPRESENTANTE_TALLER", "Héctor Julian Pulido")
 AZUL = (15, 30, 51)  # navy-800 de la app
 AZUL_CLARO = (37, 99, 235)
 GRIS = (100, 116, 139)
@@ -162,16 +167,28 @@ class _Doc(FPDF):
         self.multi_cell(0, 5, _t(texto), fill=True, new_x="LMARGIN", new_y="NEXT", padding=3)
 
     def firmas(self, der):
-        self.ln(16)
+        """Firma y nombre del representante del taller a la izquierda; espacio para el cliente a la derecha."""
+        if self.get_y() > 215:
+            self.add_page()
+        self.ln(22)
         y = self.get_y()
+        if os.path.exists(FIRMA):
+            self.image(FIRMA, 47, y - 17, h=16)
         self.set_draw_color(*GRIS)
-        for x, txt in ((22, "Firma del taller"), (118, der)):
+        for x in (22, 118):
             self.line(x, y, x + 72, y)
-            self.set_xy(x, y + 1)
-            self.set_font("Helvetica", "", 9)
-            self.set_text_color(*GRIS)
-            self.cell(72, 5, _t(txt), align="C")
-        self.ln(10)
+        self.set_xy(22, y + 1)
+        self.set_font("Helvetica", "B", 9)
+        self.set_text_color(15, 23, 42)
+        self.cell(72, 5, _t(representante()), align="C")
+        self.set_xy(22, y + 5.5)
+        self.set_font("Helvetica", "", 8)
+        self.set_text_color(*GRIS)
+        self.cell(72, 4, _t("Representante del taller"), align="C")
+        self.set_xy(118, y + 1)
+        self.set_font("Helvetica", "", 9)
+        self.cell(72, 5, _t(der), align="C")
+        self.set_y(y + 12)
 
     def bytes(self):
         return bytes(self.output())
@@ -221,4 +238,5 @@ def documento_solicitud(s, vehiculo=None):
     d.nota("Esta cotización es un estimado. Los valores pueden cambiar si al revisar el vehículo se encuentran daños "
            "adicionales; cualquier cambio se consulta antes con usted. Válida por 15 días. Para aprobarla, agende una "
            "cita desde su cuenta o comuníquese con el taller.")
+    d.firmas("Aprobación del cliente")
     return d.bytes()

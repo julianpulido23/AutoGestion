@@ -109,6 +109,30 @@ class OrdenService:
             self._consumir(orden, repuesto_id, cantidad)
         return self.obtener(oid)
 
+    def _editable(self, oid):
+        orden = self.obtener(oid)
+        if orden.numero_factura:
+            raise DatoInvalidoError("La orden ya fue facturada; ya no se pueden quitar servicios ni repuestos.")
+        return orden
+
+    def quitar_servicio(self, oid, sid):
+        """Corrige un error: borra un servicio o mano de obra de la orden."""
+        self._editable(oid)
+        with self.db.transaccion():
+            if not self.ordenes.quitar_servicio(oid, sid):
+                raise NoEncontradoError("Ese servicio no está en la orden.")
+        return self.obtener(oid)
+
+    def quitar_repuesto(self, oid, did):
+        """Corrige un error: quita el repuesto de la orden y las unidades vuelven al inventario."""
+        orden = self._editable(oid)
+        with self.db.transaccion():
+            fila = self.ordenes.quitar_detalle(oid, did)
+            if not fila:
+                raise NoEncontradoError("Ese repuesto no está en la orden.")
+            self.inventario.registrar_entrada(fila["repuesto_id"], fila["cantidad"], f"Devolución {orden.codigo}")
+        return self.obtener(oid)
+
     def cambiar_estado(self, oid, estado, confirmar_sin_consumos=False):
         if estado not in ESTADOS:
             raise DatoInvalidoError("Estado no válido.")

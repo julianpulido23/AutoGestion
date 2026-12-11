@@ -62,6 +62,9 @@ def plantilla(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None, e
         cuerpo += (f'<p style="text-align:center;margin:26px 0"><a href="{escape(boton[1])}" style="background:{AZUL_CLARO};'
                    f'color:#fff;padding:13px 28px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">'
                    f'{escape(boton[0])}</a></p>')
+    firma = os.environ.get("REPRESENTANTE_TALLER", "Héctor Julian Pulido")
+    cuerpo += (f'<p style="margin:22px 0 4px;line-height:1.4">Atentamente,<br><b>{escape(firma)}</b><br>'
+               f'<span style="color:{GRIS};font-size:13px">Representante de {escape(taller)}</span></p>')
     pie = pie or "Este es un mensaje automático del taller. Si tiene preguntas, responda este correo o comuníquese con recepción."
     return f"""<!DOCTYPE html><html><body style="margin:0;background:#f1f5f9;padding:24px 10px;font-family:Arial,Helvetica,sans-serif;color:#1e293b">
 <table role="presentation" width="100%" style="max-width:560px;margin:auto;background:#fff;border-radius:12px;overflow:hidden;border-collapse:collapse">
@@ -85,5 +88,6 @@ def texto_plano(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None)
         lineas += [""] + [f"{k}: {v}" for k, v in detalles if v not in (None, "")]
     if boton:
         lineas += ["", f"{boton[0]}: {boton[1]}"]
-    lineas += ["", os.environ.get("NOMBRE_TALLER", "AutoGestión")]
+    lineas += ["", "Atentamente,", os.environ.get("REPRESENTANTE_TALLER", "Héctor Julian Pulido"),
+               "Representante de " + os.environ.get("NOMBRE_TALLER", "AutoGestión")]
     return "\n".join(lineas)

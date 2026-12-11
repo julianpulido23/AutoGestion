@@ -663,18 +663,18 @@
           ${o.tareas ? `<div style="grid-column:1/-1"><span>Tareas</span><b>${esc(o.tareas)}</b></div>` : ''}
         </div>
         <div class="section-label">Mano de obra y servicios</div>
-        <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Servicio</th><th>Valor</th><th>Fecha</th></tr></thead><tbody>
-          ${o.servicios.map((x) => `<tr><td class="td-strong">${esc(x.descripcion)}</td><td>${money(x.valor)}</td><td>${fecha(x.fecha)}</td></tr>`).join('')
-            || '<tr><td colspan="3"><div class="empty" style="padding:12px 0">Sin servicios registrados.</div></td></tr>'}
+        <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Servicio</th><th>Valor</th><th>Fecha</th>${facturada ? '' : '<th></th>'}</tr></thead><tbody>
+          ${o.servicios.map((x) => `<tr><td class="td-strong">${esc(x.descripcion)}</td><td>${money(x.valor)}</td><td>${fecha(x.fecha)}</td>${facturada ? '' : `<td class="td-quitar"><button type="button" class="btn-quitar" data-quitar-srv="${x.id}" title="Quitar de la orden" aria-label="Quitar ${esc(x.descripcion)}">${icon('x', 12)}Quitar</button></td>`}</tr>`).join('')
+            || '<tr><td colspan="4"><div class="empty" style="padding:12px 0">Sin servicios registrados.</div></td></tr>'}
         </tbody></table>
         ${facturada ? '' : `<form id="f-srv" class="parts-line" style="grid-template-columns:1fr 110px auto">
           <input class="select" name="descripcion" required placeholder="Agregar servicio o mano de obra…">
           <input class="select" style="min-width:0" type="number" min="0" step="1000" name="valor" required placeholder="Valor">
           <button class="btn btn-soft" style="height:34px" type="submit">${icon('plus')}Agregar</button></form>`}
         <div class="section-label" style="margin-top:14px">Repuestos consumidos</div>
-        <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Subtotal</th><th>Fecha</th></tr></thead><tbody>
-          ${o.detalles.map((d) => `<tr><td class="td-strong">${esc(repuesto(d.repuesto_id)?.nombre)}</td><td>${d.cantidad}</td><td>${money(d.subtotal)}</td><td>${fecha(d.fecha)}</td></tr>`).join('')
-            || '<tr><td colspan="4"><div class="empty" style="padding:12px 0">Sin repuestos asignados.</div></td></tr>'}
+        <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Repuesto</th><th>Cantidad</th><th>Subtotal</th><th>Fecha</th>${facturada ? '' : '<th></th>'}</tr></thead><tbody>
+          ${o.detalles.map((d) => `<tr><td class="td-strong">${esc(repuesto(d.repuesto_id)?.nombre)}</td><td>${d.cantidad}</td><td>${money(d.subtotal)}</td><td>${fecha(d.fecha)}</td>${facturada ? '' : `<td class="td-quitar"><button type="button" class="btn-quitar" data-quitar-rep="${d.id}" title="Quitar de la orden" aria-label="Quitar ${esc(repuesto(d.repuesto_id)?.nombre)}">${icon('x', 12)}Quitar</button></td>`}</tr>`).join('')
+            || '<tr><td colspan="5"><div class="empty" style="padding:12px 0">Sin repuestos asignados.</div></td></tr>'}
         </tbody></table>
         ${activa && !facturada ? `<form id="f-rep" class="parts-line" style="grid-template-columns:1fr 74px auto">
           <select class="select" name="repuesto_id" required><option value="">Asignar repuesto del inventario…</option>
@@ -696,6 +696,22 @@
     m.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-estado]');
       if (b && !b.disabled) await cambiarEstado(o, b.dataset.estado, () => modalOrden(id));
+    });
+    m.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-quitar-srv],[data-quitar-rep]');
+      if (!b) return;
+      const esRep = !!b.dataset.quitarRep;
+      const item = esRep ? o.detalles.find((x) => x.id === Number(b.dataset.quitarRep)) : o.servicios.find((x) => x.id === Number(b.dataset.quitarSrv));
+      const nombre = esRep ? `${item.cantidad} × ${repuesto(item.repuesto_id)?.nombre || 'repuesto'}` : item.descripcion;
+      const ok = await confirmar(esRep ? 'Quitar repuesto' : 'Quitar servicio',
+        esRep ? `Se quitará “${nombre}” de la orden ${o.codigo} y las unidades vuelven al inventario.` : `Se quitará “${nombre}” (${money(item.valor)}) de la orden ${o.codigo}.`, 'Quitar');
+      if (!ok) { modalOrden(id); return; }
+      try {
+        await Api.del(esRep ? `/ordenes/${o.id}/repuestos/${item.id}` : `/ordenes/${o.id}/servicios/${item.id}`);
+        toast(esRep ? 'Repuesto quitado. Las unidades volvieron al inventario.' : 'Servicio quitado de la orden.');
+        await refrescar();
+      } catch (err) { toast(err.message, 'err'); }
+      modalOrden(id);
     });
     $('#b-cot', m).onclick = () => pdfCotizacion(o);
     if ($('#b-fac', m)) $('#b-fac', m).onclick = () => pdfFactura(o);
@@ -922,7 +938,8 @@
   }
 
   /* ───────────── Documentos PDF (inventario, cotización, factura, compra, reporte) ───────────── */
-  const TALLER = { nombre: 'AutoGestión', lema: 'Taller automotriz · Control de servicio' };
+  const TALLER = { nombre: 'AutoGestión', lema: 'Taller automotriz · Control de servicio', representante: 'Héctor Julian Pulido' };
+  const firmaTaller = () => `<div><img class="doc-firma" src="img/firma-representante.png" alt="Firma de ${TALLER.representante}"><span></span><b>${TALLER.representante}</b><small>Representante del taller</small></div>`;
   const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const nombreMes = (m) => { const [y, mm] = m.split('-'); const n = MESES_LARGOS[Number(mm) - 1]; return `${n[0].toUpperCase()}${n.slice(1)} ${y}`; };
   const hoyTxt = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
@@ -1031,7 +1048,7 @@
       <tbody>${filas.map((f) => `<tr><td><b>${esc(f[0])}</b></td><td>${f[1]}</td><td class="n">${f[2]}</td><td class="n">${money(f[3])}</td><td class="n">${money(f[4])}</td></tr>`).join('')
         || '<tr><td colspan="5" style="text-align:center;color:#7b8798">Aún no hay servicios ni repuestos en esta orden.</td></tr>'}</tbody></table>
       ${docTotales([['Mano de obra y servicios', o.total_servicios], ['Repuestos', o.total_repuestos], [factura ? 'Total a pagar' : 'Total estimado', o.total, true]])}
-      <div class="doc-sign"><div><span></span>Firma del taller</div><div>${!factura && c.firma ? `<img src="${esc(c.firma)}" alt="">` : ''}<span></span>${factura ? 'Recibido por el cliente' : 'Aprobación del cliente'}</div></div>`;
+      <div class="doc-sign">${firmaTaller()}<div>${!factura && c.firma ? `<img src="${esc(c.firma)}" alt="">` : ''}<span></span>${factura ? 'Recibido por el cliente' : 'Aprobación del cliente'}</div></div>`;
     const nota = factura
       ? `Estado de la orden: <b>${esc(o.estado)}</b>. Gracias por confiar en ${TALLER.nombre}. Documento de control interno del taller.`
       : 'Esta cotización es un estimado del trabajo y los repuestos. Los valores pueden cambiar si durante la reparación se encuentran daños adicionales; cualquier cambio se consulta antes con el cliente. Válida por 15 días.';
