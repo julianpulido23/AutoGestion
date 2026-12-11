@@ -118,3 +118,12 @@ def test_panel_de_mecanicos(client, auth, ag):
     # Solo el propietario crea mecánicos
     assert client.post("/api/v1/mecanicos", headers={"Authorization": "Bearer " + mec},
                        json={"nombre": "X Y", "correo": "x@gmail.com", "clave": "12345678"}).status_code == 403
+
+
+def test_actualizar_orden_solo_acepta_columnas_permitidas(ag):
+    """Hallazgo B608 de bandit: el nombre de columna no puede venir de afuera (lista blanca)."""
+    repo = ag.ordenes.ordenes
+    repo.actualizar(3, mecanico_id=None)
+    with pytest.raises(ValueError):
+        repo.actualizar(3, **{"estado='Entregado' --": 1})
+    assert repo.por_id(3).estado != "Entregado"

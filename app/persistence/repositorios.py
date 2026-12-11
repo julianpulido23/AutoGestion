@@ -133,8 +133,15 @@ class OrdenRepositorio:
     def historial_estados(self, oid):
         return self.db.query("SELECT estado, usuario, fecha FROM historial_estados WHERE orden_id=? ORDER BY id", (oid,))
 
+    # Columnas que se pueden actualizar sueltas. Lista blanca: el nombre de la columna nunca viene del usuario.
+    COLUMNAS_EDITABLES = frozenset({"aprobacion", "aprobacion_fecha", "aprobacion_nota", "mecanico_id",
+                                    "calificacion", "comentario", "calificado"})
+
     def actualizar(self, oid, **campos):
         """Actualiza columnas sueltas de la orden (aprobación, mecánico, calificación)."""
+        desconocidas = set(campos) - self.COLUMNAS_EDITABLES
+        if desconocidas:
+            raise ValueError(f"Columnas no permitidas: {sorted(desconocidas)}")
         if campos:
             cols = ", ".join(f"{k}=?" for k in campos)
             self.db.execute(f"UPDATE ordenes SET {cols} WHERE id=?", (*campos.values(), oid))
