@@ -938,7 +938,7 @@
   }
 
   /* ───────────── Documentos PDF (inventario, cotización, factura, compra, reporte) ───────────── */
-  const TALLER = { nombre: 'AutoGestión', lema: 'Taller automotriz · Control de servicio', representante: 'Héctor Julian Pulido' };
+  const TALLER = { nombre: 'AutoGestión', lema: 'Taller automotriz · Control de servicio', representante: 'Héctor Julian Pulido', whatsapp: '573133640737' };
   const firmaTaller = () => `<div><img class="doc-firma" src="img/firma-representante.png" alt="Firma de ${TALLER.representante}"><span></span><b>${TALLER.representante}</b><small>Representante del taller</small></div>`;
   const MESES_LARGOS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const nombreMes = (m) => { const [y, mm] = m.split('-'); const n = MESES_LARGOS[Number(mm) - 1]; return `${n[0].toUpperCase()}${n.slice(1)} ${y}`; };
@@ -1344,6 +1344,7 @@
 
   /* ───────────── Render y eventos ───────────── */
   function render() {
+    botonWhatsApp(false);
     const { ruta, param } = rutaActual();
     const scroll = window.scrollY;
     const activo = document.activeElement?.id;
@@ -1472,7 +1473,23 @@
 
   /* Pantalla de inicio: Iniciar sesión (con “¿Olvidó su contraseña?” y “Registrarse”), Consultar orden y Agendar cita.
      Agendar cita pide entrar con la cuenta de cliente (o registrarse) y luego abre el formulario de la cita. */
+  /* Botón flotante de WhatsApp para dudas rápidas de los clientes (no se muestra al personal del taller). */
+  function botonWhatsApp(visible, placa = '') {
+    let a = document.getElementById('wa-flotante');
+    if (!visible) { a?.remove(); return; }
+    if (!a) {
+      a = Object.assign(document.createElement('a'), { id: 'wa-flotante', target: '_blank', rel: 'noopener' });
+      a.innerHTML = `${icon('whatsapp')}<span>¿Dudas? Escríbanos</span>`;
+      a.setAttribute('aria-label', 'Escribir al taller por WhatsApp');
+      document.body.appendChild(a);
+    }
+    const nombre = S.usuario?.nombre ? ` Soy ${S.usuario.nombre}.` : '';
+    const msg = `Hola, ${TALLER.nombre}.${nombre} Tengo una duda${placa ? ` sobre mi carro placa ${placa}` : ''}: `;
+    a.href = `https://wa.me/${TALLER.whatsapp}?text=${encodeURIComponent(msg)}`;
+  }
+
   function vistaLogin(modo = 'entrar') {
+    botonWhatsApp(true);
     if (modo === 'agendar') S.despues = 'cita';
     else if (modo === 'entrar' && !S.despuesFijo) S.despues = null;
     S.despuesFijo = false;
@@ -1625,6 +1642,7 @@
   const BADGE_CITA = { Pendiente: 'b-orange', Confirmada: 'b-blue', Atendida: 'b-green', Cancelada: 'b-gray' };
   async function vistaPortal() {
     const c = await Api.get('/mi-cuenta');
+    botonWhatsApp(true, (c.ordenes.find((o) => o.estado !== 'Entregado') || c.ordenes[0] || {}).placa || c.vehiculos?.[0]?.placa || '');
     // Datos mínimos para reutilizar la cotización y la factura en PDF.
     S.clientes = [c]; S.ordenes = c.ordenes; S.portal = c;
     S.repuestos = c.ordenes.flatMap((o) => o.detalles).map((d) => ({ id: d.repuesto_id, codigo: d.codigo, nombre: d.repuesto }));

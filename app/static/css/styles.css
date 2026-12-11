@@ -628,3 +628,9 @@ table.tbl { width: 100%; border-collapse: collapse; }
 .doc-sign img.doc-firma { bottom: 30px; height: 50px; }
 .doc-sign b { display: block; color: #0f172a; font-size: 10px; }
 .doc-sign small { display: block; font-size: 9px; color: #7b8798; margin-top: 1px; }
+
+/* Botón flotante de WhatsApp (dudas rápidas de los clientes) */
+#wa-flotante { position: fixed; right: 18px; bottom: 18px; z-index: 60; display: inline-flex; align-items: center; gap: 8px; background: #25d366; color: #fff; text-decoration: none; font-weight: 800; font-size: 12px; padding: 11px 16px 11px 13px; border-radius: 999px; box-shadow: 0 8px 22px rgba(37, 211, 102, .35); }
+#wa-flotante:hover { background: #1ebe5b; }
+#wa-flotante svg { width: 22px; height: 22px; stroke: #fff; fill: none; stroke-width: 1.8; }
+@media (max-width: 640px) { #wa-flotante span { display: none; } #wa-flotante { padding: 13px; right: 14px; bottom: 14px; } }
