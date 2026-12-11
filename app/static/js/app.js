@@ -37,8 +37,62 @@
     setTimeout(() => el.remove(), 3600);
   }
 
+  /* ───────────── Aprobación, fotos y calificación ───────────── */
+  const ESTRELLAS = (n, max = 5) => `<span class="stars" title="${n} de ${max}">${'★'.repeat(Math.round(n || 0))}<i>${'★'.repeat(max - Math.round(n || 0))}</i></span>`;
+  const BADGE_APROB = { Aprobada: 'b-green', Rechazada: 'b-red', Pendiente: 'b-orange' };
+  const textoAprob = (a) => ({ Aprobada: 'Cotización aprobada', Rechazada: 'Cotización rechazada' }[a] || 'Esperando aprobación');
+  const badgeAprob = (a) => `<span class="badge ${BADGE_APROB[a] || 'b-orange'}">${textoAprob(a)}</span>`;
+  const pideAprobacion = (o) => o.total > 0 && !o.numero_factura && o.estado !== 'Entregado';
+  function sumarDias(f, dias) {
+    if (!f) return '';
+    const d = new Date(String(f).slice(0, 10) + 'T12:00:00');
+    d.setDate(d.getDate() + Number(dias || 0));
+    return d.toISOString().slice(0, 10);
+  }
+  // Reduce la foto en el navegador (máx. 1280 px, JPEG) para que suba rápido desde el celular.
+  function comprimirFoto(archivo, max = 1280, calidad = 0.75) {
+    return new Promise((ok, mal) => {
+      const lector = new FileReader();
+      lector.onerror = () => mal(new Error('No se pudo leer la foto.'));
+      lector.onload = () => {
+        const img = new Image();
+        img.onerror = () => mal(new Error('El archivo no es una imagen válida.'));
+        img.onload = () => {
+          const k = Math.min(1, max / Math.max(img.width, img.height));
+          const c = document.createElement('canvas');
+          c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          ok(c.toDataURL('image/jpeg', calidad));
+        };
+        img.src = lector.result;
+      };
+      lector.readAsDataURL(archivo);
+    });
+  }
+  function verFotoGrande(f) {
+    const el = document.createElement('div');
+    el.className = 'lightbox';
+    el.innerHTML = `<figure><img src="${f.imagen}" alt="Foto ${esc(f.tipo)}"><figcaption><b>${esc(f.tipo)}</b>${f.nota ? ` · ${esc(f.nota)}` : ''} · ${fecha(f.creado)}</figcaption></figure><button aria-label="Cerrar">${icon('x', 16)}</button>`;
+    el.onclick = () => el.remove();
+    document.body.appendChild(el);
+  }
+  function galeriaFotos(cont, fotos, alBorrar) {
+    if (!fotos.length) { cont.innerHTML = '<div class="empty" style="padding:10px 0">Aún no hay fotos de este vehículo.</div>'; return; }
+    cont.innerHTML = `<div class="fotos-grid">${fotos.map((f, i) => `<div class="foto" data-i="${i}">
+      <img src="${f.imagen}" alt="Foto ${esc(f.tipo)}" loading="lazy">
+      <span class="foto-tag t-${f.tipo === 'Daño' ? 'dano' : f.tipo === 'Trabajo' ? 'trabajo' : 'ingreso'}">${esc(f.tipo)}</span>
+      ${f.nota ? `<small>${esc(f.nota)}</small>` : ''}
+      ${alBorrar ? `<button type="button" class="foto-borrar" data-borrar="${f.id}" title="Borrar foto" aria-label="Borrar foto">${icon('x', 11)}</button>` : ''}</div>`).join('')}</div>`;
+    cont.onclick = async (e) => {
+      const b = e.target.closest('[data-borrar]');
+      if (b) { e.stopPropagation(); await alBorrar(Number(b.dataset.borrar)); return; }
+      const f = e.target.closest('.foto');
+      if (f) verFotoGrande(fotos[Number(f.dataset.i)]);
+    };
+  }
+
   /* ───────────── Estado ───────────── */
-  const S = { usuario: null, clientes: [], ordenes: [], repuestos: [], movimientos: [], notificaciones: [], compras: [], proveedores: [], canales: {}, citas: [], solicitudes: [], filtros: {} };
+  const S = { usuario: null, clientes: [], ordenes: [], repuestos: [], movimientos: [], notificaciones: [], compras: [], proveedores: [], canales: {}, citas: [], solicitudes: [], mecanicos: [], panelMec: null, recordatorios: null, filtros: {} };
   const vehiculos = () => S.clientes.flatMap((c) => c.vehiculos.map((v) => ({ ...v, cliente: c })));
   const vehiculo = (placa) => vehiculos().find((v) => v.placa === placa);
   const repuesto = (id) => S.repuestos.find((r) => r.id === id);
@@ -50,7 +104,11 @@
       Api.get('/compras'), Api.get('/proveedores'), Api.get('/notificaciones/canales').catch(() => ({})),
       Api.get('/citas').catch(() => []), Api.get('/solicitudes').catch(() => []),
     ]);
-    Object.assign(S, { clientes, ordenes, repuestos, movimientos, notificaciones, compras, proveedores, canales, citas, solicitudes });
+    const [mecanicos, panelMec, recordatorios] = await Promise.all([
+      Api.get('/mecanicos').catch(() => []), Api.get('/mecanicos/panel').catch(() => null), Api.get('/recordatorios').catch(() => null),
+    ]);
+    Object.assign(S, { clientes, ordenes, repuestos, movimientos, notificaciones, compras, proveedores, canales, citas, solicitudes, mecanicos, panelMec, recordatorios });
+    S.ordenes.forEach((o) => { o.aprobacion = o.aprobacion || 'Pendiente'; });
   }
   async function refrescar() { await cargar(); render(); }
 
@@ -65,6 +123,7 @@
     { id: 'inventario', label: 'Inventario', icon: 'list', title: 'Inventario', view: vistaInventario },
     { id: 'compras', label: 'Compras de stock', icon: 'cart', title: 'Compras de stock', view: vistaCompras },
     { id: 'ordenes', label: 'Órdenes de servicio', icon: 'wrench', title: 'Órdenes de servicio', view: vistaOrdenes },
+    { id: 'mecanicos', label: 'Mecánicos', icon: 'user', title: 'Mecánicos del taller', view: vistaMecanicos },
     { id: 'citas', label: 'Citas', icon: 'calendar', title: 'Citas y cotizaciones', view: vistaCitas },
     { id: 'clientes', label: 'Clientes y vehículos', icon: 'user', title: 'Clientes y vehículos', view: vistaClientes },
     { id: 'notificaciones', label: 'Notificaciones', icon: 'bell', title: 'Notificaciones', view: vistaNotificaciones },
@@ -311,7 +370,7 @@
               <td><div>${esc(v?.cliente.nombre)}</div><div class="td-sub">${esc(v?.cliente.telefono)}</div></td>
               <td>${esc(o.diagnostico)}</td>
               <td>${reps ? esc(reps) : '<span style="color:var(--muted)">Sin asignar</span>'}</td>
-              <td>${badgeEstado(o.estado)}</td>
+              <td>${badgeEstado(o.estado)}${pideAprobacion(o) || o.aprobacion !== 'Pendiente' ? `<div style="margin-top:4px">${badgeAprob(o.aprobacion)}</div>` : ''}${o.mecanico_id ? `<div class="td-sub">${icon('wrench', 10)} ${esc(S.mecanicos.find((m) => m.id === o.mecanico_id)?.nombre || '')}</div>` : ''}</td>
               <td><button class="btn btn-soft btn-sm" data-orden="${o.id}">Gestionar →</button></td></tr>`;
           }).join('') || '<tr><td colspan="7"><div class="empty">No hay órdenes que coincidan con la búsqueda.</div></td></tr>'}
           </tbody></table></div>
@@ -661,6 +720,12 @@
           <div><span>Contacto</span><b>${esc(v?.cliente.telefono)}</b></div>
           <div style="grid-column:1/-1"><span>Diagnóstico</span><b>${esc(o.diagnostico)}</b></div>
           ${o.tareas ? `<div style="grid-column:1/-1"><span>Tareas</span><b>${esc(o.tareas)}</b></div>` : ''}
+          <div><span>Mecánico asignado</span><select class="select" id="sel-mecanico" style="margin-top:4px;width:100%">
+            <option value="">Sin asignar</option>${S.mecanicos.map((mc) => `<option value="${mc.id}" ${mc.id === o.mecanico_id ? 'selected' : ''}>${esc(mc.nombre)}</option>`).join('')}</select>
+            ${S.mecanicos.length ? '' : '<small class="td-sub">Agregue mecánicos en la sección “Mecánicos”.</small>'}</div>
+          <div><span>Respuesta del cliente</span><b>${o.total > 0 || o.aprobacion !== 'Pendiente' ? badgeAprob(o.aprobacion) : '<span class="td-sub">Se pide cuando la orden tenga valor</span>'}</b>
+            ${o.aprobacion_nota ? `<small class="td-sub">“${esc(o.aprobacion_nota)}”</small>` : ''}${o.aprobacion_fecha ? `<small class="td-sub"> ${fecha(o.aprobacion_fecha)}</small>` : ''}</div>
+          ${o.calificacion ? `<div style="grid-column:1/-1"><span>Calificación del cliente</span><b>${ESTRELLAS(o.calificacion)}${o.comentario ? ` <span class="td-sub">“${esc(o.comentario)}”</span>` : ''}</b></div>` : ''}
         </div>
         <div class="section-label">Mano de obra y servicios</div>
         <table class="tbl" style="margin:8px 0 12px"><thead><tr><th>Servicio</th><th>Valor</th><th>Fecha</th>${facturada ? '' : '<th></th>'}</tr></thead><tbody>
@@ -686,6 +751,14 @@
           <div><span>Repuestos</span><b>${money(o.total_repuestos)}</b></div>
           <div class="grand"><span>Total</span><b>${money(o.total)}</b></div>
         </div>
+        <div class="section-label" style="margin-top:16px">Fotos del vehículo <span class="td-sub">· el cliente las ve en su cuenta</span></div>
+        <div id="fotos-orden"><div class="empty" style="padding:10px 0">Cargando fotos…</div></div>
+        <form id="f-foto" class="parts-line foto-form">
+          <select class="select" name="tipo"><option value="Ingreso">Al recibirlo</option><option value="Daño">Daño encontrado</option><option value="Trabajo">Trabajo hecho</option></select>
+          <input class="select" name="nota" maxlength="200" placeholder="Nota (opcional): ej. rayón puerta trasera">
+          <label class="btn btn-soft" style="height:34px;cursor:pointer">${icon('plus')}Subir fotos<input type="file" id="in-foto" accept="image/*" capture="environment" multiple hidden></label>
+        </form>
+        <details class="historial-estados" id="hist-orden"><summary>${icon('history', 12)} Historial de estados</summary><div class="hist-body"><div class="empty" style="padding:8px 0">Cargando…</div></div></details>
         <div class="doc-actions">
           <button class="btn btn-light btn-sm" id="b-cot">${icon('pdf')}Cotización PDF</button>
           ${facturada ? `<button class="btn btn-light btn-sm" id="b-fac">${icon('invoice')}Factura ${esc(o.numero_factura)} PDF</button>`
@@ -714,6 +787,48 @@
       modalOrden(id);
     });
     $('#b-cot', m).onclick = () => pdfCotizacion(o);
+    $('#sel-mecanico', m).onchange = async (e) => {
+      try { await Api.patch(`/ordenes/${o.id}/mecanico`, { mecanico_id: e.target.value ? Number(e.target.value) : null }); toast(e.target.value ? 'Mecánico asignado a la orden.' : 'La orden quedó sin mecánico.'); await refrescar(); modalOrden(id); }
+      catch (err) { toast(err.message, 'err'); }
+    };
+    const pintarFotos = async () => {
+      const cont = $('#fotos-orden', m);
+      if (!cont) return;
+      try {
+        galeriaFotos(cont, await Api.get(`/ordenes/${o.id}/fotos`), async (fid) => {
+          if (!(await confirmar('Borrar foto', '¿Desea borrar esta foto? El cliente ya no la verá.', 'Borrar'))) { modalOrden(id); return; }
+          try { await Api.del(`/ordenes/${o.id}/fotos/${fid}`); toast('Foto borrada.'); await refrescar(); } catch (err) { toast(err.message, 'err'); }
+          modalOrden(id);
+        });
+      } catch (err) { cont.innerHTML = `<div class="empty" style="padding:10px 0">${esc(Api.modo === 'demo' ? 'Las fotos se guardan solo en el servidor del taller.' : err.message)}</div>`; }
+    };
+    pintarFotos();
+    $('#in-foto', m).onchange = async (e) => {
+      const archivos = [...e.target.files];
+      if (!archivos.length) return;
+      const d = datosForm($('#f-foto', m));
+      const cont = $('#fotos-orden', m);
+      let subidas = 0;
+      for (const a of archivos) {
+        try {
+          cont.insertAdjacentHTML('afterbegin', `<div class="td-sub subiendo">Subiendo ${esc(a.name)}…</div>`);
+          await Api.post(`/ordenes/${o.id}/fotos`, { imagen: await comprimirFoto(a), tipo: d.tipo, nota: d.nota });
+          subidas++;
+        } catch (err) { toast(err.message, 'err'); }
+      }
+      if (subidas) { toast(subidas === 1 ? 'Foto guardada. El cliente ya la puede ver.' : `${subidas} fotos guardadas. El cliente ya las puede ver.`); await refrescar(); }
+      modalOrden(id);
+    };
+    $('#hist-orden', m).addEventListener('toggle', async (e) => {
+      if (!e.target.open || e.target.dataset.ok) return;
+      const cuerpo = $('.hist-body', e.target);
+      try {
+        const h = await Api.get(`/ordenes/${o.id}/historial`);
+        e.target.dataset.ok = '1';
+        cuerpo.innerHTML = h.map((x) => `<div class="hist-row">${badgeEstado(x.estado)}<span>${fecha(x.fecha)}</span><small>${esc(x.usuario || '')}</small></div>`).join('')
+          || `<div class="hist-row"><span class="badge b-gray">Ingresó al taller</span><span>${fecha(o.fecha_ingreso)}</span><small>Los próximos cambios de estado quedan registrados aquí.</small></div>`;
+      } catch (err) { cuerpo.innerHTML = `<div class="empty" style="padding:8px 0">${esc(err.message)}</div>`; }
+    });
     if ($('#b-fac', m)) $('#b-fac', m).onclick = () => pdfFactura(o);
     if ($('#b-facturar', m)) $('#b-facturar', m).onclick = async () => {
       if (!o.total) { toast('Agregue servicios o repuestos antes de facturar.', 'err'); return; }
@@ -1192,19 +1307,91 @@
             || '<tr><td colspan="6"><div class="empty">No hay citas por atender.</div></td></tr>'}
           </tbody></table></div>
       </div>
+      ${tarjetaRecordatorios()}
       <div class="card card-pad">
         <div class="card-head"><div><h3 class="card-title">Solicitudes de cotización</h3><p class="card-sub">Responda con el valor: el cliente lo ve en su cuenta y le llega la cotización en PDF a su correo.</p></div></div>
         ${S.solicitudes.map((s) => `<div class="quote-item">
           <div class="quote-top"><b>#${s.id} · ${esc(s.cliente)}</b>${s.placa ? ` <span class="plate">${esc(s.placa)}</span>` : ''} <span class="badge ${s.estado === 'Respondida' ? 'b-green' : 'b-orange'}">${esc(s.estado)}</span><span class="td-sub" style="margin-left:auto">${esc(s.telefono)} · ${fecha(s.creado)}</span></div>
           <p>${esc(s.descripcion).replace(/\n/g, '<br>')}</p>
           ${s.estimado ? `<div class="td-sub">Estimado de repuestos (precio de venta): ${money(s.estimado)}</div>` : ''}
-          ${s.estado === 'Respondida' ? `<div class="quote-answer"><b>Respondido · ${money(s.valor)}</b><p>${esc(s.respuesta)}</p></div>`
+          ${s.estado === 'Respondida' ? `<div class="quote-answer"><b>Respondido · ${money(s.valor)}</b><p>${esc(s.respuesta)}</p></div>
+              <div style="margin-top:6px">${s.decision ? `${badgeAprob(s.decision)} <span class="td-sub">${fecha(s.decidido)}</span>` : '<span class="badge b-orange">Esperando que el cliente apruebe</span>'}</div>`
             : `<form class="parts-line" data-responder="${s.id}" style="grid-template-columns:1fr 120px auto;margin-top:10px">
                 <input class="select" name="respuesta" required placeholder="Respuesta para el cliente: qué incluye, tiempo, etc.">
                 <input class="select" style="min-width:0" type="number" min="0" step="1000" name="valor" required placeholder="Valor" value="${s.estimado || ''}">
                 <button class="btn btn-primary" style="height:34px" type="submit">${icon('send')}Responder</button></form>`}
         </div>`).join('') || '<div class="empty">Aún no hay solicitudes de cotización.</div>'}
       </div>`;
+  }
+
+  const NOMBRE_REC = { cita: 'Cita mañana', mantenimiento: 'Mantenimiento' };
+  function tarjetaRecordatorios() {
+    const r = S.recordatorios;
+    if (!r) return '';
+    return `<div class="card card-pad mb">
+      <div class="card-head">
+        <div><h3 class="card-title">Recordatorios automáticos</h3><p class="card-sub">El sistema avisa por correo un día antes de cada cita y cuando a un cliente le toca mantenimiento (${r.meses} meses desde su último servicio). Se revisa solo cada hora.</p></div>
+        <div class="right"><button class="btn btn-soft btn-sm" data-act="enviar-recordatorios">${icon('send')}Enviar ahora</button></div>
+      </div>
+      <div class="recordatorios-res">
+        <div><b>${r.citas_manana}</b><span>citas de mañana por avisar</span></div>
+        <div><b>${r.mantenimiento}</b><span>clientes para mantenimiento</span></div>
+      </div>
+      ${r.enviados.length ? `<div class="rec-lista">${r.enviados.map((x) => `<div><span class="badge ${x.tipo === 'cita' ? 'b-blue' : 'b-green'}">${NOMBRE_REC[x.tipo] || esc(x.tipo)}</span> ${esc(x.cliente || '')} <span class="td-sub">· ${fecha(x.fecha)}</span></div>`).join('')}</div>`
+        : '<div class="td-sub" style="margin-top:8px">Aún no se han enviado recordatorios.</div>'}
+    </div>`;
+  }
+
+  /* ───────────── Mecánicos ───────────── */
+  function vistaMecanicos() {
+    const p = S.panelMec || { mecanicos: [], sin_asignar: [], resenas: [], calificacion_taller: null };
+    const horas = (h) => (h == null ? '—' : h < 24 ? `${h} h` : `${Math.round((h / 24) * 10) / 10} días`);
+    const activasTot = p.mecanicos.reduce((a, m) => a + m.activas.length, 0);
+    return `
+      ${encabezado('EQUIPO DEL TALLER', 'Mecánicos', 'Qué órdenes tiene cada mecánico, cuánto se demora en promedio y cómo lo califican los clientes.',
+        `<button class="btn btn-primary" data-act="nuevo-mecanico">${icon('plus')}Agregar mecánico</button>`)}
+      <div class="grid grid-4 mb">
+        ${stat('Mecánicos', p.mecanicos.length, 'Con usuario en el sistema', 'user', 'blue')}
+        ${stat('Órdenes en curso asignadas', activasTot, 'Diagnóstico y reparación', 'wrench', 'green')}
+        ${stat('Órdenes sin mecánico', p.sin_asignar.length, p.sin_asignar.length ? '<b class="t-red">Asígnelas desde la orden</b>' : 'Todo asignado', 'warn', 'orange')}
+        ${stat('Calificación del taller', p.calificacion_taller ? `${p.calificacion_taller} ★` : '—', p.resenas.length ? plural(p.resenas.length, 'reseña reciente', 'reseñas recientes') : 'Aún sin calificaciones', 'check', 'red')}
+      </div>
+      <div class="mec-grid mb">
+        ${p.mecanicos.map((m) => `<div class="card card-pad mec-card">
+          <div class="mec-head"><div class="avatar">${iniciales(m.nombre)}</div><div><b>${esc(m.nombre)}</b><span>${esc(m.correo)}</span></div></div>
+          <div class="mec-kpis">
+            <div><b>${m.activas.length}</b><span>En curso</span></div>
+            <div><b>${m.terminadas}</b><span>Terminadas</span></div>
+            <div><b>${horas(m.horas_promedio)}</b><span>Tiempo promedio</span></div>
+            <div><b>${m.calificacion ? `${m.calificacion} ★` : '—'}</b><span>${m.calificaciones ? plural(m.calificaciones, 'calificación', 'calificaciones') : 'Sin calificar'}</span></div>
+          </div>
+          ${m.activas.map((o) => `<button class="mec-orden" data-orden="${o.id}"><b>${esc(o.codigo)}</b> <span class="plate">${esc(o.placa)}</span> ${badgeEstado(o.estado)}</button>`).join('') || '<div class="td-sub">Sin órdenes en curso.</div>'}
+        </div>`).join('') || `<div class="card card-pad"><div class="empty">Aún no hay mecánicos. Agregue uno con el botón “Agregar mecánico”: tendrá su propio usuario y las órdenes que mueva quedan a su nombre.</div></div>`}
+      </div>
+      <div class="portal-grid">
+        <div class="card card-pad">
+          <div class="card-head"><div><h3 class="card-title">Órdenes sin mecánico</h3><p class="card-sub">Ábrala y elija el mecánico en “Mecánico asignado”.</p></div></div>
+          ${p.sin_asignar.map((o) => `<button class="mec-orden" data-orden="${o.id}"><b>${esc(o.codigo)}</b> <span class="plate">${esc(o.placa)}</span> ${badgeEstado(o.estado)}</button>`).join('') || '<div class="empty">Todas las órdenes en curso tienen mecánico.</div>'}
+        </div>
+        <div class="card card-pad">
+          <div class="card-head"><div><h3 class="card-title">Lo que dicen los clientes</h3><p class="card-sub">Calificaciones después de entregar el carro.</p></div></div>
+          ${p.resenas.map((r) => `<div class="alert-row"><div><div class="row-title">${ESTRELLAS(r.estrellas)} <span class="td-sub">${esc(r.codigo)} · ${esc(r.placa)}</span></div><div class="row-sub">${r.comentario ? `“${esc(r.comentario)}”` : 'Sin comentario'} · ${fecha(r.fecha)}</div></div></div>`).join('') || '<div class="empty">Aún no hay calificaciones.</div>'}
+        </div>
+      </div>`;
+  }
+
+  function modalNuevoMecanico() {
+    const m = modal({ titulo: 'Agregar mecánico', sub: 'Tendrá su propio usuario para entrar y mover las órdenes desde el patio.',
+      cuerpo: `<form id="f-mec" class="form-grid">
+        <div class="field full"><label>Nombre completo *</label><input name="nombre" required minlength="3" placeholder="Ej.: Carlos Rodríguez"></div>
+        <div class="field"><label>Correo *</label><input name="correo" type="email" required placeholder="mecanico@correo.com"></div>
+        <div class="field"><label>Contraseña inicial *</label><input name="clave" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div></form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn btn-primary" form="f-mec" type="submit">${icon('check')}Guardar</button>` });
+    $('#f-mec', m).onsubmit = async (e) => {
+      e.preventDefault();
+      try { await Api.post('/mecanicos', datosForm(e.target)); cerrarModal(); toast('Mecánico agregado.'); await refrescar(); }
+      catch (err) { formError(e.target, err.message); }
+    };
   }
 
   function modalCitaOrden(id) {
@@ -1424,6 +1611,14 @@
         case 'movimientos': modalMovimientos(); break;
         case 'patio': modalPatio(); break;
         case 'revisar-existencias': S.filtros.inv = { q: '', estado: 'bajo' }; ir('inventario'); break;
+        case 'nuevo-mecanico': modalNuevoMecanico(); break;
+        case 'enviar-recordatorios':
+          try {
+            const r = await Api.post('/recordatorios/enviar');
+            toast(r.citas || r.mantenimiento ? `Enviados: ${plural(r.citas, 'aviso de cita', 'avisos de cita')} y ${plural(r.mantenimiento, 'de mantenimiento', 'de mantenimiento')}.` : 'No había recordatorios pendientes por enviar.');
+            await refrescar();
+          } catch (err) { toast(err.message, 'err'); }
+          break;
         case 'citas-todas': S.filtros.citasTodas = !S.filtros.citasTodas; render(); break;
         case 'pdf-inventario': pdfInventario(); break;
         case 'pdf-reporte': pdfReporte(); break;
@@ -1663,6 +1858,7 @@
     S.clientes = [c]; S.ordenes = c.ordenes; S.portal = c;
     S.repuestos = c.ordenes.flatMap((o) => o.detalles).map((d) => ({ id: d.repuesto_id, codigo: d.codigo, nombre: d.repuesto }));
     const activas = c.ordenes.filter((o) => o.estado !== 'Entregado');
+    const avisos = c.notificaciones.filter((n) => n.tipo !== 'aprobacion');  // esas son avisos para el taller
     const citas = c.citas.filter((x) => x.estado === 'Pendiente' || x.estado === 'Confirmada');
     $('#app').innerHTML = `
       <div class="portal">
@@ -1699,9 +1895,25 @@
                 <div><span>${o.numero_factura ? 'Total facturado' : 'Presupuesto'}</span><b>${money(o.total)}</b></div>
                 <div><span>Factura</span><b>${o.numero_factura ? esc(o.numero_factura) : 'Aún no generada'}</b></div>
               </div>
+              ${pideAprobacion(o) ? `<div class="aprob-box ${o.aprobacion === 'Pendiente' ? '' : 'hecho'}">
+                ${o.aprobacion === 'Pendiente'
+                  ? `<div><b>¿Aprueba el trabajo por ${money(o.total)}?</b><span>Revise la cotización y díganos si seguimos. Puede cambiar su respuesta mientras el carro esté en el taller.</span></div>
+                     <div class="aprob-btns"><button class="btn btn-ok btn-sm" data-aprobar="${o.id}">${icon('check')}Aprobar</button><button class="btn btn-light btn-sm" data-rechazar="${o.id}">${icon('x', 11)}Rechazar</button></div>`
+                  : `<div>${badgeAprob(o.aprobacion)} <span class="td-sub">${fecha(o.aprobacion_fecha)}${o.aprobacion_nota ? ` · “${esc(o.aprobacion_nota)}”` : ''}</span></div>
+                     <button class="btn btn-light btn-sm" data-${o.aprobacion === 'Aprobada' ? 'rechazar' : 'aprobar'}="${o.id}">Cambiar a ${o.aprobacion === 'Aprobada' ? 'rechazar' : 'aprobar'}</button>`}
+              </div>` : !o.numero_factura && o.aprobacion !== 'Pendiente' ? `<div style="margin-bottom:10px">${badgeAprob(o.aprobacion)}</div>` : ''}
+              ${o.estado === 'Entregado' ? `<div class="garantia-box">
+                ${o.fecha_entrega ? `<div class="garantia">${icon('shield', 14)}<span>Garantía del trabajo hasta el <b>${fecha(sumarDias(o.fecha_entrega, c.garantia_dias), false)}</b> (${c.garantia_dias} días desde la entrega).</span></div>` : ''}
+                ${o.calificacion ? `<div class="calif-hecha">Su calificación: ${ESTRELLAS(o.calificacion)}${o.comentario ? ` <span class="td-sub">“${esc(o.comentario)}”</span>` : ''}</div>`
+                  : `<form class="calificar" data-calificar="${o.id}"><b>¿Cómo le fue con nosotros?</b>
+                      <div class="star-pick" role="radiogroup" aria-label="Calificación">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}" aria-label="${n} estrellas">★</button>`).join('')}</div>
+                      <input type="hidden" name="estrellas"><input class="select" name="comentario" maxlength="500" placeholder="Cuéntenos algo (opcional)">
+                      <button class="btn btn-primary btn-sm" type="submit">${icon('send')}Enviar</button></form>`}
+              </div>` : ''}
               <div class="doc-actions">
                 <button class="btn btn-light btn-sm" data-portal-cot="${o.id}">${icon('pdf')}Ver cotización / reporte</button>
                 ${o.numero_factura ? `<button class="btn btn-light btn-sm" data-portal-fac="${o.id}">${icon('invoice')}Ver factura</button>` : ''}
+                ${o.num_fotos ? `<button class="btn btn-light btn-sm" data-portal-fotos="${o.id}">${icon('eye')}Ver fotos (${o.num_fotos})</button>` : ''}
               </div>
             </div>`;
           }).join('') || '<div class="card card-pad portal-card"><div class="empty">Aún no hay órdenes de servicio para sus vehículos.</div></div>'}
@@ -1721,24 +1933,75 @@
               <div class="quote-top"><b>Solicitud #${x.id}</b>${x.placa ? ` <span class="plate">${esc(x.placa)}</span>` : ''} <span class="badge ${x.estado === 'Respondida' ? 'b-green' : 'b-orange'}">${esc(x.estado)}</span><span class="td-sub" style="margin-left:auto">${fecha(x.creado)}</span></div>
               <p>${esc(x.descripcion).replace(/\n/g, '<br>')}</p>
               ${x.estimado ? `<div class="td-sub">Estimado de repuestos según catálogo: ${money(x.estimado)}</div>` : ''}
-              ${x.estado === 'Respondida' ? `<div class="quote-answer"><b>Respuesta del taller · ${money(x.valor)}</b><p>${esc(x.respuesta)}</p></div>` : ''}
+              ${x.estado === 'Respondida' ? `<div class="quote-answer"><b>Respuesta del taller · ${money(x.valor)}</b><p>${esc(x.respuesta)}</p></div>
+                <div class="aprob-box ${x.decision ? 'hecho' : ''}">${x.decision ? `<div>${badgeAprob(x.decision)} <span class="td-sub">${fecha(x.decidido)}</span></div>`
+                  : `<div><b>¿Le sirve esta cotización?</b><span>Si la aprueba, el taller lo contacta para agendar.</span></div>
+                     <div class="aprob-btns"><button class="btn btn-ok btn-sm" data-sol-aprobar="${x.id}">${icon('check')}Aprobar</button><button class="btn btn-light btn-sm" data-sol-rechazar="${x.id}">${icon('x', 11)}Rechazar</button></div>`}</div>` : ''}
             </div>`).join('') || '<div class="empty">Aún no ha pedido cotizaciones.</div>'}
           </div>
-          ${c.notificaciones.length ? `<div class="card card-pad" style="margin-top:16px">
+          ${avisos.length ? `<div class="card card-pad" style="margin-top:16px">
             <div class="card-head"><div><h3 class="card-title">Avisos recibidos</h3><p class="card-sub">Lo que el taller le ha notificado.</p></div></div>
-            ${c.notificaciones.slice(0, 8).map((n) => `<div class="alert-row"><div class="mov-tile mov-in">${icon('bell')}</div><div><div class="row-title">${esc(n.titulo)}</div><div class="row-sub">${esc(n.mensaje)} · ${fecha(n.fecha)}</div></div></div>`).join('')}
+            ${avisos.slice(0, 8).map((n) => `<div class="alert-row"><div class="mov-tile mov-in">${icon('bell')}</div><div><div class="row-title">${esc(n.titulo)}</div><div class="row-sub">${esc(n.mensaje)} · ${fecha(n.fecha)}</div></div></div>`).join('')}
           </div>` : ''}
         </main>
       </div>`;
     $$('[data-portal-cot]').forEach((b) => { b.onclick = () => pdfCotizacion(S.ordenes.find((o) => o.id === Number(b.dataset.portalCot))); });
     $$('[data-portal-fac]').forEach((b) => { b.onclick = () => pdfFactura(S.ordenes.find((o) => o.id === Number(b.dataset.portalFac))); });
     $$('[data-portal]').forEach((b) => { b.onclick = () => ({ cita: portalCita, cotizacion: portalCotizacion, carro: portalCarro })[b.dataset.portal](); });
+    $$('[data-aprobar]').forEach((b) => { b.onclick = () => portalResponder(Number(b.dataset.aprobar), 'Aprobada'); });
+    $$('[data-rechazar]').forEach((b) => { b.onclick = () => portalResponder(Number(b.dataset.rechazar), 'Rechazada'); });
+    $$('[data-sol-aprobar],[data-sol-rechazar]').forEach((b) => {
+      b.onclick = async () => {
+        const aprobar = !!b.dataset.solAprobar;
+        const sid = Number(b.dataset.solAprobar || b.dataset.solRechazar);
+        if (!(await confirmar(aprobar ? 'Aprobar cotización' : 'Rechazar cotización', aprobar ? '¿Aprueba esta cotización? Le avisamos al taller para que lo contacte.' : '¿Desea rechazar esta cotización? Le avisamos al taller.', aprobar ? 'Sí, aprobar' : 'Sí, rechazar'))) return;
+        try { await Api.post(`/mi-cuenta/solicitudes/${sid}/aprobacion`, { decision: aprobar ? 'Aprobada' : 'Rechazada' }); toast(aprobar ? '¡Gracias! Le avisamos al taller que aprobó.' : 'Listo, le avisamos al taller.'); await vistaPortal(); }
+        catch (err) { toast(err.message, 'err'); }
+      };
+    });
+    $$('[data-portal-fotos]').forEach((b) => {
+      b.onclick = async () => {
+        const o = S.ordenes.find((x) => x.id === Number(b.dataset.portalFotos));
+        const m = modal({ titulo: `Fotos de su carro · ${esc(o.placa)}`, sub: `Orden ${esc(o.codigo)} · toque una foto para verla grande.`, grande: true, cuerpo: '<div id="fotos-cli"><div class="empty">Cargando fotos…</div></div>', pie: '<button class="btn btn-light" data-close>Cerrar</button>' });
+        try { galeriaFotos($('#fotos-cli', m), await Api.get(`/mi-cuenta/ordenes/${o.id}/fotos`)); } catch (err) { toast(err.message, 'err'); }
+      };
+    });
+    $$('[data-calificar]').forEach((f) => {
+      const pintar = (n) => $$('.star-pick button', f).forEach((s) => s.classList.toggle('on', Number(s.dataset.n) <= n));
+      $$('.star-pick button', f).forEach((s) => {
+        s.onclick = () => { f.estrellas.value = s.dataset.n; pintar(Number(s.dataset.n)); };
+        s.onmouseenter = () => pintar(Number(s.dataset.n));
+      });
+      $('.star-pick', f).onmouseleave = () => pintar(Number(f.estrellas.value || 0));
+      f.onsubmit = async (e) => {
+        e.preventDefault();
+        if (!f.estrellas.value) { toast('Toque las estrellas para calificar.', 'err'); return; }
+        try { await Api.post(`/mi-cuenta/ordenes/${f.dataset.calificar}/calificacion`, { estrellas: Number(f.estrellas.value), comentario: f.comentario.value }); toast('¡Gracias por calificarnos!'); await vistaPortal(); }
+        catch (err) { toast(err.message, 'err'); }
+      };
+    });
     const reenviar = $('[data-act="reenviar-conf"]');
     if (reenviar) reenviar.onclick = async () => {
       try {
         const r = await Api.post('/auth/confirmacion', {});
         toast(r.confirmacion === 'enviando' ? 'Le enviamos el correo otra vez.' : r.confirmacion === 'confirmado' ? 'Su correo ya está confirmado.' : 'El envío de correos todavía no está activado en el taller.');
       } catch (e) { toast(e.message, 'err'); }
+    };
+  }
+
+  async function portalResponder(oid, decision) {
+    const o = S.ordenes.find((x) => x.id === oid);
+    const aprobar = decision === 'Aprobada';
+    const m = modal({ titulo: aprobar ? 'Aprobar cotización' : 'Rechazar cotización', sub: `Orden ${esc(o.codigo)} · ${esc(o.placa)} · ${money(o.total)}`,
+      cuerpo: `<form id="f-aprob" class="form-grid"><div class="field full"><label>${aprobar ? 'Comentario para el taller (opcional)' : '¿Por qué la rechaza? (opcional)'}</label>
+        <textarea name="nota" maxlength="500" placeholder="${aprobar ? 'Ej.: Sí, adelante. Llámenme si sale algo más.' : 'Ej.: Solo quiero el cambio de aceite por ahora.'}"></textarea></div></form>`,
+      pie: `<button class="btn btn-light" data-close>Cancelar</button><button class="btn ${aprobar ? 'btn-ok' : 'btn-danger'}" form="f-aprob" type="submit">${icon(aprobar ? 'check' : 'x')}${aprobar ? 'Aprobar' : 'Rechazar'}</button>` });
+    $('#f-aprob', m).onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        await Api.post(`/mi-cuenta/ordenes/${oid}/aprobacion`, { decision, nota: e.target.nota.value });
+        cerrarModal(); toast(aprobar ? '¡Gracias! El taller ya sabe que aprobó y sigue con el trabajo.' : 'Listo, le avisamos al taller.'); await vistaPortal();
+      } catch (err) { formError(e.target, err.message); }
     };
   }
 
@@ -1810,6 +2073,16 @@
       history.replaceState(null, '', location.pathname);
       setTimeout(() => toast(ok ? '¡Listo! Su correo quedó confirmado.' : 'El enlace no es válido o ya venció. Entre a su cuenta y pida otro.', ok ? undefined : 'err'), 300);
       if (ok && S.usuario) S.usuario.correo_confirmado = true;
+    }
+    const hash = location.hash;
+    if (/^#(cotizacion|calificacion)-/.test(hash)) {
+      history.replaceState(null, '', location.pathname);
+      const n = Number((hash.match(/^#calificacion-(\d)$/) || [])[1]);
+      const msg = hash === '#cotizacion-aprobada' ? ['¡Gracias! Le avisamos al taller que aprobó la cotización.']
+        : hash === '#cotizacion-rechazada' ? ['Listo, le avisamos al taller que no aprobó la cotización.']
+        : n ? [`¡Gracias por su calificación de ${n} ${n === 1 ? 'estrella' : 'estrellas'}!`]
+        : [hash.startsWith('#cotizacion') ? 'Ese enlace ya no sirve (venció o la orden ya se cerró). Entre a su cuenta para responder.' : 'Ese enlace ya no sirve. Entre a su cuenta para calificar.', 'err'];
+      setTimeout(() => toast(...msg), 400);
     }
     if (location.hash.startsWith('#restablecer=')) {
       S.tokenRecuperar = decodeURIComponent(location.hash.slice('#restablecer='.length));

@@ -120,6 +120,15 @@ class OrdenDeServicio(Serializable):
     firma_digital: Optional[str] = None
     numero_factura: Optional[str] = None
     fecha_factura: Optional[str] = None
+    aprobacion: str = "Pendiente"            # cotización: Pendiente / Aprobada / Rechazada (la responde el cliente)
+    aprobacion_fecha: Optional[str] = None
+    aprobacion_nota: str = ""
+    mecanico_id: Optional[int] = None
+    fecha_entrega: Optional[str] = None
+    calificacion: Optional[int] = None       # 1 a 5 estrellas, después de entregar
+    comentario: str = ""
+    calificado: Optional[str] = None
+    num_fotos: int = 0
     detalles: list = field(default_factory=list)
     servicios: list = field(default_factory=list)
 

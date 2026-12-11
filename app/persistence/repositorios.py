@@ -99,6 +99,7 @@ class OrdenRepositorio:
                       self.db.query("SELECT * FROM detalle_consumo WHERE orden_id=? ORDER BY id", (o.id,))]
         o.servicios = [ServicioOrden(**s) for s in
                        self.db.query("SELECT * FROM servicios_orden WHERE orden_id=? ORDER BY id", (o.id,))]
+        o.num_fotos = (self.db.one("SELECT COUNT(*) AS n FROM fotos WHERE orden_id=?", (o.id,)) or {}).get("n", 0)
         return o
 
     def listar(self):
@@ -121,8 +122,22 @@ class OrdenRepositorio:
             "INSERT INTO ordenes(codigo, fecha_ingreso, placa, diagnostico, tareas, estado, firma_digital) VALUES (?,?,?,?,?,?,?)",
             (o.codigo, o.fecha_ingreso, o.placa, o.diagnostico, o.tareas, o.estado, o.firma_digital))
 
-    def actualizar_estado(self, oid, estado):
+    def actualizar_estado(self, oid, estado, fecha=None, usuario=""):
         self.db.execute("UPDATE ordenes SET estado=? WHERE id=?", (estado, oid))
+        if fecha:
+            self.db.execute("INSERT INTO historial_estados(orden_id, estado, usuario, fecha) VALUES (?,?,?,?)",
+                            (oid, estado, usuario, fecha))
+            if estado == "Entregado":
+                self.db.execute("UPDATE ordenes SET fecha_entrega=? WHERE id=?", (fecha, oid))
+
+    def historial_estados(self, oid):
+        return self.db.query("SELECT estado, usuario, fecha FROM historial_estados WHERE orden_id=? ORDER BY id", (oid,))
+
+    def actualizar(self, oid, **campos):
+        """Actualiza columnas sueltas de la orden (aprobación, mecánico, calificación)."""
+        if campos:
+            cols = ", ".join(f"{k}=?" for k in campos)
+            self.db.execute(f"UPDATE ordenes SET {cols} WHERE id=?", (*campos.values(), oid))
 
     def agregar_servicio(self, s: ServicioOrden):
         return self.db.execute("INSERT INTO servicios_orden(orden_id, descripcion, valor, fecha) VALUES (?,?,?,?)",

@@ -11,7 +11,7 @@ def _limpiar_postgres():
     if TestConfig.DATABASE_URL:
         import psycopg
         with psycopg.connect(TestConfig.DATABASE_URL, autocommit=True) as c:
-            c.execute("DROP TABLE IF EXISTS solicitudes, citas, compra_items, compras, proveedores, servicios_orden, notificaciones, "
+            c.execute("DROP TABLE IF EXISTS fotos, historial_estados, recordatorios, solicitudes, citas, compra_items, compras, proveedores, servicios_orden, notificaciones, "
                       "movimientos, detalle_consumo, ordenes, repuestos, vehiculos, clientes, usuarios CASCADE")
 
 

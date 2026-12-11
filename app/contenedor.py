@@ -14,6 +14,9 @@ from .services.reporte_service import ReporteService
 from .services.compra_service import CompraService
 from .services.cita_service import CitaService
 from .services.portal_service import PortalService
+from .services.seguimiento_service import SeguimientoService
+from .services.recordatorio_service import RecordatorioService
+from .services.mecanico_service import MecanicoService
 
 
 class Contenedor:
@@ -44,4 +47,8 @@ class Contenedor:
         self.citas = CitaService(self.db, clientes, vehiculos, self.clientes, self.ordenes, self.auth, self.notificaciones)
         self.portal = PortalService(self.db, clientes, vehiculos, ordenes, self.inventario, self.notificaciones)
         self.reportes = ReporteService(ordenes, self.inventario, self.compras)
+        self.seguimiento = SeguimientoService(self.db, ordenes, vehiculos, clientes, self.notificaciones, config["SECRET_KEY"])
+        self.notificaciones.enlaces = self.seguimiento
+        self.recordatorios = RecordatorioService(self.db, clientes, vehiculos, self.notificaciones)
+        self.mecanicos = MecanicoService(self.db, self.auth.usuarios, ordenes)
         self.repos = {"clientes": clientes, "vehiculos": vehiculos}

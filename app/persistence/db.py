@@ -123,6 +123,28 @@ CREATE TABLE IF NOT EXISTS movimientos (
     referencia TEXT NOT NULL,
     fecha TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS fotos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    orden_id INTEGER NOT NULL REFERENCES ordenes(id),
+    tipo TEXT NOT NULL DEFAULT 'Ingreso',
+    nota TEXT NOT NULL DEFAULT '',
+    imagen TEXT NOT NULL,
+    creado TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS historial_estados (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    orden_id INTEGER NOT NULL REFERENCES ordenes(id),
+    estado TEXT NOT NULL,
+    usuario TEXT NOT NULL DEFAULT '',
+    fecha TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS recordatorios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,
+    referencia TEXT NOT NULL,
+    cliente_id INTEGER REFERENCES clientes(id),
+    fecha TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS notificaciones (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     tipo TEXT NOT NULL,
@@ -150,6 +172,17 @@ MIGRACIONES = [
     ("ordenes", "fecha_factura", "TEXT"),
     ("notificaciones", "entregas", "TEXT NOT NULL DEFAULT ''"),
     ("usuarios", "correo_confirmado", "INTEGER NOT NULL DEFAULT 0"),
+    # Aprobación de la cotización, mecánico asignado, entrega, garantía y calificación
+    ("ordenes", "aprobacion", "TEXT NOT NULL DEFAULT 'Pendiente'"),
+    ("ordenes", "aprobacion_fecha", "TEXT"),
+    ("ordenes", "aprobacion_nota", "TEXT NOT NULL DEFAULT ''"),
+    ("ordenes", "mecanico_id", "INTEGER"),
+    ("ordenes", "fecha_entrega", "TEXT"),
+    ("ordenes", "calificacion", "INTEGER"),
+    ("ordenes", "comentario", "TEXT NOT NULL DEFAULT ''"),
+    ("ordenes", "calificado", "TEXT"),
+    ("solicitudes", "decision", "TEXT NOT NULL DEFAULT ''"),
+    ("solicitudes", "decidido", "TEXT"),
 ]
 
 # Tablas cuya clave primaria no es "id" (no devuelven RETURNING id).

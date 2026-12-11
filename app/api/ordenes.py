@@ -1,4 +1,4 @@
-from flask import jsonify
+from flask import jsonify, g
 from . import api_bp
 from .comun import ag, cuerpo, requiere_jwt
 
@@ -12,7 +12,11 @@ def listar_ordenes():
 @api_bp.post("/ordenes")
 @requiere_jwt()
 def crear_orden():
-    return jsonify(ag().ordenes.crearOrden(cuerpo()).to_dict()), 201
+    d = {k: v for k, v in cuerpo().items() if not k.startswith("_")}
+    d["_usuario"] = g.usuario["nombre"]
+    if g.usuario["rol"] == "Mecánico de patio":
+        d["_mecanico_id"] = g.usuario["id"]
+    return jsonify(ag().ordenes.crearOrden(d).to_dict()), 201
 
 
 @api_bp.get("/ordenes/<int:oid>")
@@ -25,7 +29,7 @@ def ver_orden(oid):
 @requiere_jwt()
 def estado_orden(oid):
     d = cuerpo()
-    return jsonify(ag().ordenes.cambiar_estado(oid, d.get("estado"), bool(d.get("confirmar_sin_consumos"))).to_dict())
+    return jsonify(ag().ordenes.cambiar_estado(oid, d.get("estado"), bool(d.get("confirmar_sin_consumos")), g.usuario).to_dict())
 
 
 @api_bp.post("/ordenes/<int:oid>/repuestos")

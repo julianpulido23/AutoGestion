@@ -214,7 +214,9 @@ def documento_orden(orden, cliente, vehiculo, repuestos, tipo="cotizacion"):
     d.tabla(filas)
     d.totales([("Mano de obra y servicios", orden.total_servicios, False), ("Repuestos", orden.total_repuestos, False),
                ("Total a pagar" if factura else "Total estimado", orden.total, True)])
-    d.nota(f"Estado de la orden: {orden.estado}. Gracias por confiar en nosotros. Documento de control interno del taller."
+    dias = int(os.environ.get("GARANTIA_DIAS", "30"))
+    d.nota(f"Estado de la orden: {orden.estado}. Garantía de {dias} días sobre el trabajo realizado y los repuestos "
+           "instalados, contados desde la entrega. Gracias por confiar en nosotros."
            if factura else
            "Esta cotización es un estimado del trabajo y los repuestos. Los valores pueden cambiar si durante la reparación "
            "se encuentran daños adicionales; cualquier cambio se consulta antes con el cliente. Válida por 15 días.")

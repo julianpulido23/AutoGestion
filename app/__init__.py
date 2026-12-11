@@ -22,6 +22,12 @@ def create_app(config_obj=Config, notificador=None):
             if proto != "https":
                 return redirect(request.url.replace("http://", "https://", 1), code=301)
 
+    @app.before_request
+    def recordatorios_automaticos():
+        # Como máximo una vez por hora, mientras la app recibe visitas (en pruebas no se ejecuta solo).
+        if not app.config.get("TESTING") and request.path.startswith("/api/"):
+            app.extensions["ag"].recordatorios.tal_vez_en_segundo_plano()
+
     @app.after_request
     def cabeceras_seguridad(resp):
         resp.headers["X-Content-Type-Options"] = "nosniff"

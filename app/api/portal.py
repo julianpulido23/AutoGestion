@@ -17,6 +17,8 @@ def mi_cuenta():
     ficha["solicitudes"] = a.portal.listar(g.usuario["cliente_id"])
     ficha["citas"] = a.citas.listar(g.usuario["cliente_id"])
     ficha["notificaciones"] = a.notificaciones.repo.de_cliente(g.usuario["cliente_id"])
+    from ..services.seguimiento_service import dias_garantia
+    ficha["garantia_dias"] = dias_garantia()
     return jsonify(ficha)
 
 

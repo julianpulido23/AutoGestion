@@ -28,6 +28,11 @@ Funciones agregadas para la operación diaria del taller:
 | Página de inicio para clientes | “Consultar orden” (solo con la placa), “Agendar cita” (con horarios libres) y “Crear cuenta” / “¿Olvidaste tu contraseña?” |
 | Cuenta de cliente | Entra con su correo o la placa: ve el estado y el presupuesto de todos sus carros, descarga cotizaciones y facturas, agenda citas y pide cotizaciones |
 | Citas y cotizaciones (taller) | *Citas*: confirmar, cancelar o convertir la cita en orden, y responder cotizaciones |
+| Aprobación de la cotización | El cliente aprueba o rechaza con un botón en el correo (sin iniciar sesión) o desde su cuenta; el taller ve la respuesta en la orden y le llega un aviso |
+| Fotos del vehículo | En la orden: fotos "al recibirlo", "daño encontrado" y "trabajo hecho" (se reducen en el celular antes de subir). El cliente las ve en su cuenta |
+| Recordatorios automáticos | Correo un día antes de la cita y cuando le toca mantenimiento (cada `MESES_MANTENIMIENTO`, 6 por defecto). Se revisa solo cada hora; también hay botón "Enviar ahora" en *Citas* |
+| Garantía y calificación | Al entregar, el correo trae la garantía (`GARANTIA_DIAS`, 30 por defecto) y estrellas para calificar; el cliente también califica desde su cuenta |
+| Panel de mecánicos | *Mecánicos*: órdenes asignadas a cada uno, tiempo promedio hasta dejar el carro listo, calificación y órdenes sin asignar. Historial de estados en cada orden |
 
 ### Avisos automáticos al cliente (opcional)
 
@@ -47,12 +52,14 @@ Correos que envía la app cuando el correo está configurado:
 |---|---|---|
 | Registro | Bienvenida con botón para confirmar el correo | |
 | ¿Olvidó su contraseña? | Enlace para crear una contraseña nueva (sirve 1 hora y una sola vez) y aviso de "contraseña cambiada" | |
-| Orden creada y cada cambio de estado | Barra de avance (Diagnóstico → Reparación → Listo → Entregado) con los datos de la orden | Cotización PDF al crear la orden y al entrar a reparación; factura o cotización al estar listo; factura al entregar |
+| Orden creada y cada cambio de estado | Barra de avance (Diagnóstico → Reparación → Listo → Entregado) con los datos de la orden, botones Aprobar / Rechazar cuando hay valor y, al entregar, garantía y estrellas | Cotización PDF al crear la orden y al entrar a reparación; factura o cotización al estar listo; factura al entregar |
 | Factura generada | Número y total de la factura | Factura PDF |
 | Cotización respondida | Respuesta y valor del taller | Cotización PDF |
 | Cita agendada, confirmada o cancelada | Fecha, hora y placa | |
 | Botón "Enviar al correo" en la cotización o la factura | El documento pedido | Cotización o factura PDF |
 | Cita o solicitud de cotización nueva | Aviso interno para el taller | |
+| Cliente aprueba o rechaza una cotización, o califica con 3 estrellas o menos | Aviso interno para el taller | |
+| Día antes de la cita / mantenimiento pendiente | Recordatorio al cliente | |
 
 Requisitos no funcionales:
 

@@ -38,6 +38,9 @@ class OrdenService:
             orden = OrdenDeServicio(None, self.ordenes.siguiente_codigo(), hoy(), placa, diagnostico,
                                     str(datos.get("tareas", "")).strip(), estado, datos.get("firma_digital"))
             orden.id = self.ordenes.crear(orden)
+            self.ordenes.actualizar_estado(orden.id, estado, ahora(), datos.get("_usuario", ""))
+            if datos.get("_mecanico_id"):
+                self.ordenes.actualizar(orden.id, mecanico_id=datos["_mecanico_id"])
             for item in datos.get("repuestos") or []:
                 self._consumir(orden, item.get("repuesto_id"), item.get("cantidad", 1))
             for srv in datos.get("servicios") or []:
@@ -133,7 +136,7 @@ class OrdenService:
             self.inventario.registrar_entrada(fila["repuesto_id"], fila["cantidad"], f"Devolución {orden.codigo}")
         return self.obtener(oid)
 
-    def cambiar_estado(self, oid, estado, confirmar_sin_consumos=False):
+    def cambiar_estado(self, oid, estado, confirmar_sin_consumos=False, usuario=None):
         if estado not in ESTADOS:
             raise DatoInvalidoError("Estado no válido.")
         orden = self.obtener(oid)
@@ -142,8 +145,10 @@ class OrdenService:
         if estado == LISTO_ENTREGA and not orden.detalles and not confirmar_sin_consumos:
             raise ConfirmacionRequeridaError("¿Desea cerrar la orden sin consumos de repuestos?")
         with self.db.transaccion():
-            self.ordenes.actualizar_estado(oid, estado)
-            orden.estado = estado
+            self.ordenes.actualizar_estado(oid, estado, ahora(), (usuario or {}).get("nombre", ""))
+            if usuario and usuario.get("rol") == "Mecánico de patio" and not orden.mecanico_id:
+                self.ordenes.actualizar(oid, mecanico_id=usuario["id"])  # el mecánico que la mueve queda asignado
+            orden = self.obtener(oid)
             vehiculo, cliente = self._dueno(orden)
             self.notificaciones.estado_cambiado(cliente, orden, vehiculo)
         return self.obtener(oid)

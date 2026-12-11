@@ -8,7 +8,7 @@ import logging
 import os
 import threading
 from .reloj import ahora
-from .correos import plantilla, texto_plano, url_publica, dinero
+from .correos import plantilla, texto_plano, url_publica, dinero, estrellas_html
 from .documentos_pdf import documento_orden, documento_solicitud
 from ..domain.modelos import EN_DIAGNOSTICO, EN_REPARACION, LISTO_ENTREGA, ENTREGADO
 from ..domain.excepciones import DatoInvalidoError
@@ -44,6 +44,7 @@ class NotificacionService:
         self.notificador = notificador
         self.correo = correo                       # CanalCorreo para envíos directos (documentos a pedido)
         self.nombres_repuestos = nombres_repuestos or (lambda: {})  # {id: (codigo, nombre)} para los PDF
+        self.enlaces = None  # SeguimientoService: botones Aprobar / Rechazar y estrellas en los correos
 
     # ---- Envío común ---------------------------------------------------------
     def _avisar(self, tipo, cliente, titulo, mensaje, orden_id=None, html=None, texto=None, adjuntos=None):
@@ -91,8 +92,21 @@ class NotificacionService:
             aviso = f"Le adjuntamos su factura {orden.numero_factura} en PDF."
             adjuntos = self._pdf_orden(orden, cliente, vehiculo, "factura")
         parrafos = [p.format(codigo=orden.codigo) for p in PARRAFOS[clave]]
+        botones, extra = None, ""
+        if self.enlaces and clave in ("creada", EN_REPARACION) and orden.total and orden.aprobacion == "Pendiente":
+            e = self.enlaces.enlaces_orden(orden)
+            parrafos.append("Revise la cotización adjunta y díganos si la aprueba:")
+            botones = [("✓ Aprobar cotización", e["Aprobada"], "#16a34a"), ("✗ Rechazar", e["Rechazada"], "#dc2626")]
+        if clave == ENTREGADO:
+            from .seguimiento_service import garantia_hasta, dias_garantia
+            hasta = garantia_hasta(orden.fecha_entrega or ahora())
+            detalles.append(("Garantía", f"{dias_garantia()} días, hasta el {hasta}"))
+            if self.enlaces:
+                parrafos.append("¿Cómo le pareció nuestro servicio? Su opinión nos ayuda a mejorar:")
+                extra = estrellas_html(self.enlaces.enlaces_calificar(orden))
         html, texto = self._correo(titulo, cliente.nombre, parrafos, detalles=detalles, aviso=aviso,
-                                   estado=orden.estado, boton=("Ver mi carro en AutoGestión", url_publica()))
+                                   estado=orden.estado, boton=("Ver mi carro en AutoGestión", url_publica()),
+                                   botones=botones, extra_html=extra)
         return self._avisar(TIPOS[clave], cliente, titulo, mensaje, orden.id, html, texto, adjuntos)
 
     def orden_creada(self, cliente, orden, vehiculo):
@@ -171,13 +185,46 @@ class NotificacionService:
         if solicitud:
             sol = dict(solicitud, respuesta=respuesta, valor=valor, respondido=solicitud.get("respondido") or ahora())
             adjuntos = lambda: [(f"cotizacion_SOL-{int(sol['id']):04d}.pdf", documento_solicitud(sol, vehiculo))]
+        botones = None
+        if solicitud and self.enlaces:
+            e = self.enlaces.enlaces_solicitud(solicitud["id"])
+            botones = [("✓ Aprobar cotización", e["Aprobada"], "#16a34a"), ("✗ Rechazar", e["Rechazada"], "#dc2626")]
         html, texto = self._correo(titulo, cliente.nombre,
                                    ["El taller respondió su solicitud de cotización.", respuesta],
+                                   botones=botones,
                                    detalles=[("Valor cotizado", dinero(valor)),
                                              ("Placa", (solicitud or {}).get("placa"))],
                                    aviso="Le adjuntamos la cotización en PDF. Para aprobarla, agende una cita desde su cuenta." if solicitud else None,
                                    boton=("Ver mis cotizaciones", url_publica()))
         return self._avisar("cotizacion", cliente, titulo, mensaje, None, html, texto, adjuntos)
+
+    def respuesta_cotizacion(self, cliente, que, decision, nota, valor, orden_id, detalles):
+        """El cliente aprobó o rechazó: queda en el centro de notificaciones y le llega un correo al taller."""
+        titulo = f"Cotización {decision.lower()} por el cliente"
+        mensaje = f"{cliente.nombre} {'aprobó' if decision == 'Aprobada' else 'rechazó'} la cotización de la {que} ({dinero(valor)})." + (f" Nota: {nota}" if nota else "")
+        self.repo.crear("aprobacion", titulo, mensaje, cliente.id, orden_id, "pantalla", ahora())
+        self.aviso_taller(titulo, [mensaje], detalles + [("Cliente", cliente.nombre), ("Celular", cliente.telefono),
+                                                         ("Valor", dinero(valor))])
+
+    # ---- Recordatorios automáticos --------------------------------------------
+    def recordatorio_cita(self, cliente, cita):
+        titulo = "Recordatorio: su cita es mañana"
+        mensaje = f"Le recordamos su cita mañana {cita['fecha']} a las {cita['hora']} para el vehículo de placa {cita['placa']}."
+        html, texto = self._correo(titulo, cliente.nombre, [mensaje, "Si no puede asistir, cancele o cambie la cita desde su cuenta."],
+                                   detalles=[("Fecha", cita["fecha"]), ("Hora", cita["hora"]), ("Placa", cita["placa"]),
+                                             ("Motivo", cita.get("motivo"))],
+                                   boton=("Ver mis citas", url_publica()))
+        return self._avisar("recordatorio", cliente, titulo, mensaje, None, html, texto)
+
+    def recordatorio_mantenimiento(self, cliente, vehiculo, ultima):
+        titulo = "Es hora del mantenimiento de su carro"
+        veh = f"{vehiculo.marca} {vehiculo.modelo}"
+        mensaje = (f"Su {veh} de placa {vehiculo.placa} tuvo su último servicio el {ultima[:10]}. "
+                   "Le recomendamos el mantenimiento preventivo (cambio de aceite y revisión general) cada 6 meses o 5.000 km.")
+        html, texto = self._correo(titulo, cliente.nombre, [mensaje, "Agende su cita en línea y lo atendemos sin filas."],
+                                   detalles=[("Vehículo", veh), ("Placa", vehiculo.placa), ("Último servicio", ultima[:10])],
+                                   boton=("Agendar mi cita", url_publica()))
+        return self._avisar("recordatorio", cliente, titulo, mensaje, None, html, texto)
 
     # ---- Correos al taller ---------------------------------------------------
     def aviso_taller(self, titulo, parrafos, detalles=None):

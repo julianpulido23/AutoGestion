@@ -40,7 +40,7 @@ def _pasos(estado):
     return f'<table role="presentation" width="100%" style="margin:18px 0 6px"><tr>{"".join(celdas)}</tr></table>'
 
 
-def plantilla(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None, estado=None, pie=None):
+def plantilla(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None, estado=None, pie=None, botones=None, extra_html=""):
     """Arma el correo. parrafos: lista de textos (se escapan); detalles: [(etiqueta, valor)];
     boton: (texto, url); aviso: texto resaltado; estado: dibuja la barra de avance de la orden."""
     taller = os.environ.get("NOMBRE_TALLER", "AutoGestión")
@@ -58,6 +58,12 @@ def plantilla(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None, e
             for k, v in detalles if v not in (None, ""))
         cuerpo += (f'<table role="presentation" width="100%" style="border:1px solid #e2e8f0;border-radius:8px;'
                    f'border-collapse:separate;border-spacing:0;margin:16px 0;font-size:14px">{filas}</table>')
+    if botones:  # varios botones lado a lado: [(texto, url, color)]
+        celdas = "".join(
+            f'<a href="{escape(u)}" style="background:{c};color:#fff;padding:12px 22px;border-radius:8px;text-decoration:none;'
+            f'font-weight:bold;display:inline-block;margin:4px 6px">{escape(t)}</a>' for t, u, c in botones)
+        cuerpo += f'<p style="text-align:center;margin:22px 0 8px">{celdas}</p>'
+    cuerpo += extra_html
     if boton:
         cuerpo += (f'<p style="text-align:center;margin:26px 0"><a href="{escape(boton[1])}" style="background:{AZUL_CLARO};'
                    f'color:#fff;padding:13px 28px;border-radius:8px;text-decoration:none;font-weight:bold;display:inline-block">'
@@ -79,15 +85,26 @@ def plantilla(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None, e
 </table></body></html>"""
 
 
-def texto_plano(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None):
+def texto_plano(titulo, nombre, parrafos, detalles=None, boton=None, aviso=None, botones=None, extra_html=""):
     """Versión en texto del mismo correo (para programas que no muestran HTML)."""
     lineas = [f"Hola {nombre.split(' ')[0]}," if nombre else "Hola,", "", titulo, ""] + list(parrafos)
     if aviso:
         lineas += ["", aviso]
     if detalles:
         lineas += [""] + [f"{k}: {v}" for k, v in detalles if v not in (None, "")]
+    for t, u, _ in botones or []:
+        lineas += [f"{t}: {u}"]
     if boton:
         lineas += ["", f"{boton[0]}: {boton[1]}"]
     lineas += ["", "Atentamente,", os.environ.get("REPRESENTANTE_TALLER", "Héctor Julian Pulido"),
                "Representante de " + os.environ.get("NOMBRE_TALLER", "AutoGestión")]
     return "\n".join(lineas)
+
+
+def estrellas_html(enlaces):
+    """Cinco estrellas para calificar desde el correo: cada una es un enlace."""
+    celdas = "".join(
+        f'<a href="{escape(u)}" title="{i} estrella{"s" if i > 1 else ""}" style="text-decoration:none;font-size:34px;'
+        f'color:#f59e0b;padding:0 4px">&#9733;</a>' for i, u in enumerate(enlaces, 1))
+    return (f'<p style="text-align:center;margin:18px 0 4px">{celdas}</p>'
+            f'<p style="text-align:center;margin:0 0 14px;font-size:12px;color:{GRIS}">Toque una estrella: 1 = mal, 5 = excelente</p>')
