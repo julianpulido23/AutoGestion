@@ -65,3 +65,21 @@ def test_historialPorPlaca(client, auth):
     r = client.get("/api/v1/vehiculos/hqr731/historial", headers=auth)
     assert r.status_code == 200
     assert r.get_json()["ordenes"][0]["codigo"] == "OS-1042"
+
+
+import pytest as _pytest
+from app.domain.excepciones import DominioError as _DominioError
+
+def test_crear_orden_es_todo_o_nada(ag):
+    """Escenario de fiabilidad (ADR-0005): si un repuesto no alcanza, no queda la orden ni el descuento."""
+    reps = ag.inventario.listar()
+    con_stock = next(r for r in reps if r.stock > 0)
+    escaso = next(r for r in reps if r.id != con_stock.id)
+    antes_ordenes = len(ag.ordenes.listar())
+    antes_stock = con_stock.stock
+    with _pytest.raises(_DominioError):
+        ag.ordenes.crearOrden({"placa": "KLM-284", "diagnostico": "Prueba", "repuestos": [
+            {"repuesto_id": con_stock.id, "cantidad": 1},
+            {"repuesto_id": escaso.id, "cantidad": escaso.stock + 999}]})
+    assert len(ag.ordenes.listar()) == antes_ordenes
+    assert ag.inventario.obtener(con_stock.id).stock == antes_stock
