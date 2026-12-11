@@ -123,7 +123,7 @@
           </div>
         </header>
         <main class="content">${Api.salud?.aviso ? `<div class="db-warn">${icon('warn')}<span><b>Atención:</b> ${esc(Api.salud.aviso)}</span></div>` : ''}${contenido}</main>
-        <div class="footer-note">AutoGestión · Prototipo académico interactivo · ${Api.modo === 'demo' ? 'Datos de demostración guardados en este navegador.' : 'Datos guardados en el servidor del taller.'}</div>
+        <div class="footer-note">AutoGestión · ${Api.modo === 'demo' ? 'Datos de demostración guardados en este navegador.' : 'Datos guardados en el servidor del taller.'}</div>
       </div>`;
   }
 
