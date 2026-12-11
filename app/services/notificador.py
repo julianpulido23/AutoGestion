@@ -61,10 +61,11 @@ class _Twilio(Canal):
         self.sid = env.get("TWILIO_ACCOUNT_SID", "").strip()
         self.token = env.get("TWILIO_AUTH_TOKEN", "").strip()
 
-    def _mandar(self, origen, destino, mensaje):
+    def _mandar(self, origen, destino, mensaje, contenido=None):
         auth = base64.b64encode(f"{self.sid}:{self.token}".encode()).decode()
-        _post(f"https://api.twilio.com/2010-04-01/Accounts/{self.sid}/Messages.json",
-              {"From": origen, "To": destino, "Body": mensaje},
+        datos = {"From": origen, "To": destino}
+        datos.update(contenido or {"Body": mensaje})
+        _post(f"https://api.twilio.com/2010-04-01/Accounts/{self.sid}/Messages.json", datos,
               {"Authorization": f"Basic {auth}", "Content-Type": "application/x-www-form-urlencoded"})
 
 
@@ -88,14 +89,24 @@ class CanalWhatsApp(_Twilio):
     def __init__(self, env=os.environ):
         super().__init__(env)
         self.origen = env.get("TWILIO_WHATSAPP_FROM", "").replace(" ", "").strip()
+        # WhatsApp exige plantillas aprobadas para los mensajes que inicia la empresa.
+        # TWILIO_WHATSAPP_CONTENT_SID: la plantilla (HX...). En la cuenta de prueba es una de las de Twilio (texto fijo);
+        # con una plantilla propia con {{1}} = título y {{2}} = mensaje, ponga TWILIO_WHATSAPP_VARIABLES=1.
+        self.plantilla = env.get("TWILIO_WHATSAPP_CONTENT_SID", "").strip()
+        self.variables = env.get("TWILIO_WHATSAPP_VARIABLES", "0").strip() == "1"
 
     def configurado(self):
         return bool(self.sid and self.token and self.origen)
 
     def enviar(self, cliente, titulo, mensaje):
         origen = self.origen if self.origen.startswith("whatsapp:") else f"whatsapp:{self.origen}"
+        contenido = None
+        if self.plantilla:
+            contenido = {"ContentSid": self.plantilla}
+            if self.variables:
+                contenido["ContentVariables"] = json.dumps({"1": f"{NOMBRE_TALLER} · {titulo}", "2": mensaje}, ensure_ascii=False)
         self._mandar(origen, f"whatsapp:{telefono_internacional(cliente.telefono)}",
-                     f"*{NOMBRE_TALLER}* · {titulo}\n{mensaje}")
+                     f"*{NOMBRE_TALLER}* · {titulo}\n{mensaje}", contenido)
 
 
 class CanalCorreo(Canal):

@@ -111,3 +111,18 @@ def test_no_se_quita_nada_de_una_orden_facturada(client, auth):
     o = client.get("/api/v1/ordenes/1", headers=auth).get_json()
     r = client.delete(f"/api/v1/ordenes/1/servicios/{o['servicios'][0]['id']}", headers=auth)
     assert r.status_code == 400 and "facturada" in r.get_json()["mensaje"]
+
+
+def test_whatsapp_con_plantilla_de_twilio(monkeypatch):
+    from app.services import notificador as N
+    enviados = []
+    monkeypatch.setattr(N, "_post", lambda url, datos, cab, como_json=False: enviados.append(datos))
+    env = {"TWILIO_ACCOUNT_SID": "AC1", "TWILIO_AUTH_TOKEN": "t", "TWILIO_WHATSAPP_FROM": "+1 737 250 8034",
+           "TWILIO_WHATSAPP_CONTENT_SID": "HX123"}
+    cliente = type("C", (), {"telefono": "313 364 0737", "nombre": "H"})()
+    N.CanalWhatsApp(env).enviar(cliente, "Listo", "Su carro está listo")
+    assert enviados[-1] == {"From": "whatsapp:+17372508034", "To": "whatsapp:+573133640737", "ContentSid": "HX123"}
+    N.CanalWhatsApp({**env, "TWILIO_WHATSAPP_VARIABLES": "1"}).enviar(cliente, "Listo", "Su carro está listo")
+    assert "Su carro está listo" in enviados[-1]["ContentVariables"]
+    N.CanalWhatsApp({**env, "TWILIO_WHATSAPP_CONTENT_SID": ""}).enviar(cliente, "Listo", "Su carro está listo")
+    assert "Su carro está listo" in enviados[-1]["Body"]
